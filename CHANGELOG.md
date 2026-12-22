@@ -1,0 +1,24 @@
+# Changelog
+
+What changed in each version of [Bin Ctrl](https://woodwerd.github.io/bin-ctrl/), newest first. Versions are x-numbers until Bin Ctrl is released.
+
+## x0.0.1 · 2026-12-21
+- First build. Labels 36 mm wide and 6, 9 or 12 mm tall for Gridfinity bins of small hardware.
+- Labels: one list of what each bin holds, with the open label beside it, at true size underneath.
+- Fast entry: ⌘D duplicates, ⌘⇧D duplicates at the next length, Add lengths makes a run of lengths at once, and Paste a list reads one label per line.
+- Checks hold a label that can't print well and note anything worth knowing.
+- Wera drive colours and a size bar in Wera's hex-key colours, set per device. Inch threads take the colour of the nearest metric thread, so #10 is orange with M5, and the legend names both.
+- Print: Liene PixCut S1 sheets, full bleed with border −1; a Letter or A4 PDF with crop marks and a scale bar; and NIIMBOT D11 images, each label filling the sticker's 12 mm print band, centred. The D11 has no trim line: a straight cut across the sticker can't make it 12 mm, so the feature was withdrawn before release. Bluetooth printing to the D11, in Chrome or Edge, through niimbluelib 0.50.1; not yet tried on a real D11, so the page says to print one label first.
+- A test sheet, and a place to type what you measure from it.
+- Optional sync with a private GitHub repo of your own.
+- Import and export as JSON or CSV.
+- Paste a list also reads lines copied from a supplier's order history, such as "18-8 Stainless Steel Socket Head Screw, M3 x 0.5 mm Thread, 8 mm Long". A leading part number is kept in the label's note.
+- D11 over a serial port: a printer paired in the computer's Bluetooth settings (code 0000) can be connected as a serial port, for computers that see the D11 only as classic Bluetooth.
+- Renamed D11 printers: Show every device lists all nearby Bluetooth devices, so a printer renamed in the NIIMBOT app can still be picked.
+- Marks on the labels: Icon Ctrl's head, drive and part marks, and its released part icons. Settings → Marks at 9 and 12 mm is Head and drive, Part icon or None, and each changes the labels. They print on the Liene, the PDF and the D11. A label with no mark for its part prints text only and says so.
+  - **The head, drive and part marks are Icon Ctrl drafts (REV N), not approved, and are not published.** They are kept out of the public repo until Icon Ctrl's IC-R97 print check passes and Drew approves them. Until then the public app draws the released part icons, or prints text only and says which icon is missing.
+- Your own Colour and Thread bar for any label (BN-R103): Auto, a drive colour or White; Auto, a bar colour or None. In the editor above Note and, for two or more labels, in the selection bar. A choice survives a rule change, reads "your choice", syncs, and travels in the CSV as the optional colour and thread_bar columns. The D11 ignores both.
+- Select all and Select none in the list, and, with two or more selected, one label height (6, 9, 12 mm) for all of them at once.
+- Clearer words: a label's Size is now its Label height; the thread's colour bar is the Thread bar, and the list sorts by thread.
+- A starter template to download, with the columns Bin Ctrl reads and a few example rows, to fill in a spreadsheet and import.
+- A short introduction at the top of the page: what the labels are for (Gridfinity bins, the small bins in a Festool Systainer organiser, any bin with a label face at least 36 mm wide) and the three steps. It can be closed, and stays closed on that device.

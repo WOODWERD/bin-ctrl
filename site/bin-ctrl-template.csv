@@ -1,0 +1,10 @@
+id,kind,system,thread,pitch_or_tpi,length,length_unit,head,drive,drive_size,type,material,finish,size,mark,colour,thread_bar,copies,where,note,status
+,screw,metric,M3,,8,mm,Socket,Hex,2.5,,A2,,9,auto,,,1,Drawer 1,,
+,screw,metric,M3,,10,mm,Socket,Hex,2.5,,A2,,9,auto,,,1,Drawer 1,,
+,screw,metric,M3,,12,mm,Socket,Hex,2.5,,A2,,9,auto,,,1,Drawer 1,,
+,screw,metric,M4,,16,mm,Flat,Torx,20,,A2,,9,auto,,,1,Drawer 1,,
+,screw,unified,#8,32,1/2,in,Pan,PH,,,Steel,Zinc,9,auto,,,1,Drawer 1,,
+,nut,metric,M3,,,,,,,,A2,,9,auto,,,1,Drawer 1,,
+,washer,metric,M3,,,,,,,,A2,,9,auto,,,1,Drawer 1,,
+,insert,metric,M3,,5.7,mm,,,,Heat-set,Brass,,9,auto,,,1,Drawer 1,,
+,standoff,metric,M3,,10,mm,,,,,Brass,,9,auto,,,1,Drawer 1,,

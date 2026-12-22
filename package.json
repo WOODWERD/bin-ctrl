@@ -1,0 +1,11 @@
+{
+  "name": "bin-ctrl",
+  "private": true,
+  "type": "module",
+  "description": "Labels for small hardware bins. Runs in the browser; site/ is what GitHub Pages publishes.",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "serve": "python3 -m http.server 8149 --bind 127.0.0.1 --directory site"
+  }
+}
