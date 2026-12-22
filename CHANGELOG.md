@@ -2,6 +2,11 @@
 
 What changed in each version of [Bin Ctrl](https://woodwerd.github.io/bin-ctrl/), newest first. Versions are x-numbers until Bin Ctrl is released.
 
+## x0.0.4 · 2026-12-22
+- The drive mark is coloured by its drive (BN-R105, BN-R106), on the Liene and the PDF, in Wera's drive colours: Phillips red, Pozidriv dark grey, 6-lobe green, slotted yellow, hex blue.
+- On a white label the disc is in the drive colour and the recess is paper white. On a coloured label, from the list's rule or the label's own Colour, the disc is paper white and the recess is in the drive colour, so the mark stands out from the ground.
+- Square drives have no Wera colour: all ink on a white label, a white disc with a black recess on a coloured one. Head and part marks stay in ink, and the D11 prints the drive mark black. The list, the proof and the print previews show the colour.
+
 ## x0.0.3 · 2026-12-22
 - Bin Ctrl uses only its own marks. Part icon is gone from Settings: Marks at 9 and 12 mm is Head and drive or None, and a size saved as Part icon now reads as Head and drive.
 - The nine general part icons from Icon Ctrl (socket, pan and set screws, bolt, nuts, washer, insert) are removed. A part with no Bin Ctrl mark prints text only and says so.

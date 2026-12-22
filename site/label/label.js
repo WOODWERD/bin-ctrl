@@ -187,15 +187,26 @@ export function layout(fonts, b, size, route, opts = {}) {
   };
 }
 
+// Coloured drive mark (BN-R105, BN-R106). Every drive mark is a disc with its recess cut out; the disc is its first subpath.
+export const isDriveMark = (key) => Object.values(DRIVE_MARK).includes(key);
+export const discPath = (d) => { const i = d.indexOf('Z'); return i < 0 ? d : d.slice(0, i + 1); };
+
 // One label as SVG, in mm. Ground white, ink pure black (BN-R34, design x0.0.1).
-export function labelSvg(L, { guides = false, slotNote = false, ground = '#fff', frame = false, markSvg = null, ink = '#000', barColour = null } = {}) {
+export function labelSvg(L, { guides = false, slotNote = false, ground = '#fff', frame = false, markSvg = null, ink = '#000', barColour = null, disc = null } = {}) {
   const g = guides ? `<rect x="0" y="0" width="${L.w}" height="${L.h}" fill="none" stroke="#9aa0a6" stroke-width="0.08"/>`
     + `<rect x="${L.box.x}" y="${L.box.y}" width="${L.box.w}" height="${L.box.h}" fill="none" stroke="#C4944A" stroke-width="0.06" stroke-dasharray="0.4 0.3"/>` : '';
   // Where a mark will go: dashed gray, or dashed red when it is under 3 mm and left out (BN-R46)
   // markSvg (proof only) fills a slot with a sketch of its mark; a slot under 3 mm stays empty.
   // markSvg(key) gives the mark's baked path (label/marks.js), drawn in the ink (BN-R96)
   const drawn = (m) => markSvg && !m.small && markSvg(m.key);
-  const marks = markSvg ? L.slots.filter(drawn).map((m) => `<svg x="${m.x}" y="${m.y}" width="${m.s}" height="${m.s}" viewBox="0 0 24 24"><path d="${markSvg(m.key)}" fill="${ink}" fill-rule="evenodd"/></svg>`).join('') : '';
+  // disc (BN-R105, BN-R106): { fill, recess } colours a drive mark. Under the mark its disc is laid in the
+  // recess colour, so the cut-out shows that colour and the rest of the disc takes fill. Head and part marks stay in ink.
+  const one = (m) => {
+    const d = markSvg(m.key), open = `<svg x="${m.x}" y="${m.y}" width="${m.s}" height="${m.s}" viewBox="0 0 24 24">`;
+    if (!disc || !isDriveMark(m.key)) return `${open}<path d="${d}" fill="${ink}" fill-rule="evenodd"/></svg>`;
+    return `${open}<path d="${discPath(d)}" fill="${disc.recess}"/><path d="${d}" fill="${disc.fill}" fill-rule="evenodd"/></svg>`;
+  };
+  const marks = markSvg ? L.slots.filter(drawn).map(one).join('') : '';
   const slot = slotNote ? L.slots.filter((m) => !drawn(m)).map((m) => `<rect x="${m.x}" y="${m.y}" width="${m.s}" height="${m.s}" fill="none" stroke="${m.small ? '#D0453A' : '#7a8088'}" stroke-width="0.1" stroke-dasharray="0.3 0.25"><title>${m.key}${m.small ? ' (under 3 mm, left out)' : ''}</title></rect>`).join('') : '';
   const fr = frame ? `<rect x="${L.box.x}" y="${L.box.y}" width="${L.box.w}" height="${L.box.h}" fill="none" stroke="${ink}" stroke-width="0.2"/>` : '';
   const bar = L.bar && barColour ? `<rect x="${L.bar.x}" y="${L.bar.y}" width="${L.bar.w}" height="${L.bar.h}" fill="${barColour}"/>` : '';

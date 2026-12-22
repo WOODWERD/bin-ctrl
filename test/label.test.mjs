@@ -269,7 +269,8 @@ mtest('Marks: a part with no mark prints text only, and the readout names what i
 mtest('Marks: drawn on the Liene sheet, the PDF and the D11, in the ink of the ground', async () => {
   const blue = PH({ colour: 'hex', size: '9' });
   const b = prepare(fonts, blue, withSize('auto'), 'B', mset);
-  assert.equal(b.ink, '#FFFFFF'); assert.ok(labelFile(b).includes(`<path d="${markMap['mark-drive-cross']}" fill="#FFFFFF"`));
+  assert.equal(b.ink, '#FFFFFF'); assert.ok(labelFile(b).includes(`<path d="${markMap['mark-head-flat']}" fill="#FFFFFF"`));
+  assert.ok(labelFile(b).includes(`<path d="${markMap['mark-drive-cross']}" fill="#fff"`));      // white disc on colour (BN-R106)
   const sheet = sheetSvg(packSheets([{ l: blue, h: 9, w: 36 }])[0], () => b);
   assert.ok(sheet.includes(markMap['mark-head-flat']));
   const d = prepare(fonts, blue, withSize('auto'), 'D11', mset);
@@ -294,4 +295,69 @@ mtest('Marks: an insert shows its top view over its side view', () => {
   const p = prepare(fonts, { ...PH({ size: '9' }), kind: 'insert', head: null, drive: null }, withSize('auto'), 'B', mset);
   assert.deepEqual(p.drawn, ['mark-top-insert', 'mark-part-insert']);
   const [top, side] = p.L.slots; assert.ok(top.y < side.y);
+});
+
+// BN-R105, BN-R106: on white the disc takes the drive colour, recess paper white; on colour the disc is white, recess in the drive colour
+const { WERA_PROFILE } = await import('../site/label/colour.js');
+const { discPath } = await import('../site/label/label.js');
+const fillOf = (f, d) => { const at = f.indexOf(`<path d="${d}" fill=`); return at < 0 ? null : f.slice(at).match(/fill="([^"]+)"/)[1]; };
+const discOf = (p, key) => { const f = labelFile(p), d = markMap[key]; return { f, fill: fillOf(f, d), recess: fillOf(f, discPath(d)), stroke: f.includes('stroke="') && /<path[^>]*stroke=/.test(f) }; };
+const DRIVE_KEY = { 'cross-ph': 'mark-drive-cross', 'cross-pz': 'mark-drive-cross-ticks', torx: 'mark-drive-star', slot: 'mark-drive-slot', hex: 'mark-drive-hex' };
+const W = (drive, extra = {}, rule = 'white', route = 'B') => prepare(fonts, PH({ drive, size: '9', ...extra }), withSize('auto'), route, { ...mset, colourRule: rule });
+
+mtest('BN-R105 on a white ground the disc takes its Wera colour and the recess is paper white', () => {
+  for (const [drive, key] of Object.entries(DRIVE_KEY)) {
+    const p = W(drive); assert.equal(p.ground, '#fff');
+    const d = discOf(p, key);
+    assert.equal(d.fill, WERA_PROFILE[drive].hex, drive); assert.equal(d.recess, '#fff', drive);
+  }
+  const w = W('cross-ph', { colour: 'white' }, 'wera');                  // White by the label's own choice: the same
+  assert.equal(discOf(w, 'mark-drive-cross').fill, '#E3261F');
+  const head = discOf(W('cross-ph'), 'mark-head-flat');
+  assert.equal(head.fill, '#000');                                         // head marks stay in ink
+});
+
+mtest('BN-R106 on a coloured ground the disc is paper white and the recess takes the drive colour, no outline', () => {
+  for (const [drive, key] of Object.entries(DRIVE_KEY)) {
+    const p = W(drive, {}, 'wera'); assert.notEqual(p.ground, '#fff');
+    const d = discOf(p, key);
+    assert.equal(d.fill, '#fff', drive); assert.equal(d.recess, WERA_PROFILE[drive].hex, drive); assert.ok(!d.stroke, `${drive}: no outline`);
+  }
+});
+
+mtest('BN-R106 a label with its own Colour follows the ground: white disc, recess in the drive colour', () => {
+  const p = W('cross-ph', { colour: 'torx' }, 'white');
+  assert.equal(p.ground, WERA_PROFILE.torx.hex); assert.ok(p.chosen);
+  const d = discOf(p, 'mark-drive-cross');
+  assert.equal(d.fill, '#fff'); assert.equal(d.recess, WERA_PROFILE['cross-ph'].hex);
+});
+
+mtest('BN-R106 a square drive: all ink on white, a white disc with a black recess on colour', () => {
+  const w = W('square'); assert.equal(w.disc, null); assert.equal(discOf(w, 'mark-drive-square').fill, w.ink);
+  for (const colour of ['hex', 'slot']) {                                   // a dark and a light ground
+    const p = W('square', { colour }, 'white'); const d = discOf(p, 'mark-drive-square');
+    assert.equal(d.fill, '#fff', colour); assert.equal(d.recess, '#000', colour);
+  }
+});
+
+mtest('BN-R105 the D11 prints the drive mark black', () => {
+  const p = W('torx', {}, 'wera', 'D11');
+  assert.equal(p.disc, null);
+  const d = discOf(p, 'mark-drive-star'); assert.equal(d.fill, '#000'); assert.equal(d.recess, null);
+  for (const v of Object.values(WERA_PROFILE)) assert.ok(!labelFile(p).includes(v.hex));
+});
+
+mtest('BN-R106 the PDF lays the recess colour under the disc colour', async () => {
+  const calls = [], proto = PDFLib.PDFPage.prototype, orig = proto.drawSvgPath;
+  proto.drawSvgPath = function (d, o) { calls.push({ d, o }); return orig.call(this, d, o); };
+  const hex = (c) => '#' + ['red', 'green', 'blue'].map((k) => Math.round(c[k] * 255).toString(16).padStart(2, '0')).join('').toUpperCase();
+  try {
+    const l = PH({ drive: 'hex', size: '9' }), it = [{ l, h: 9, w: 36 }], d = markMap['mark-drive-hex'], o = discPath(d);
+    for (const [rule, under, over] of [['wera', WERA_PROFILE.hex.hex, '#FFFFFF'], ['white', '#FFFFFF', WERA_PROFILE.hex.hex]]) {
+      calls.length = 0;
+      await buildPdf(PDFLib, it, () => prepare(fonts, l, withSize('auto'), 'PDF', { ...mset, colourRule: rule }), 'letter');
+      assert.equal(hex(calls.find((c) => c.d === o).o.color), under, rule); assert.equal(hex(calls.find((c) => c.d === d).o.color), over, rule);
+      assert.ok(!calls.some((c) => c.o.borderColor), `${rule}: no outline`);
+    }
+  } finally { proto.drawSvgPath = orig; }
 });

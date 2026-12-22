@@ -1,6 +1,6 @@
 // Office printer PDF (BN-R70 to BN-R73): vector, labels at finished size, upright, edge to edge.
 // Rows of one height run across in bands; crop marks in the margin, 5 long and 2 clear; a 50 mm scale bar.
-import { BAR_W } from '../label/label.js';
+import { BAR_W, isDriveMark, discPath } from '../label/label.js';
 
 export const PAGES = { letter: { key: 'letter', name: 'Letter', w: 215.9, h: 279.4 }, a4: { key: 'a4', name: 'A4', w: 210, h: 297 } };
 export const MARGIN = 12.7, MARK = { len: 5, clear: 2 };
@@ -45,7 +45,15 @@ export async function buildPdf(lib, items, prep, page) {
       if (pr.bar && L.bar) p.drawRectangle({ x: c.x * PT, y: H - (c.y + c.h) * PT, width: (L.bar.x + BAR_W) * PT, height: c.h * PT, color: rgb(lib, pr.bar.hex) });
       for (const d of L.paths) if (d) p.drawSvgPath(d, { x: c.x * PT, y: H - c.y * PT, scale: PT, color: rgb(lib, pr.ink), borderWidth: 0 });
       // Marks: the baked 24-unit path, scaled into its slot (BN-R40)
-      for (const m of L.slots) if (pr.marks && !m.small && pr.marks[m.key]) p.drawSvgPath(pr.marks[m.key], { x: (c.x + m.x) * PT, y: H - (c.y + m.y) * PT, scale: (m.s / 24) * PT, color: rgb(lib, pr.ink), borderWidth: 0 });
+      // A drive mark: its disc laid in the recess colour, then the mark in the disc colour (BN-R105, BN-R106)
+      for (const m of L.slots) {
+        if (!pr.marks || m.small || !pr.marks[m.key]) continue;
+        const d = pr.marks[m.key], at = { x: (c.x + m.x) * PT, y: H - (c.y + m.y) * PT, scale: (m.s / 24) * PT };
+        if (pr.disc && isDriveMark(m.key)) {
+          p.drawSvgPath(discPath(d), { ...at, color: rgb(lib, pr.disc.recess), borderWidth: 0 });
+          p.drawSvgPath(d, { ...at, color: rgb(lib, pr.disc.fill), borderWidth: 0 });
+        } else p.drawSvgPath(d, { ...at, color: rgb(lib, pr.ink), borderWidth: 0 });
+      }
     }
     // Crop marks on every cut line, in the margin only (BN-R71)
     const xs = new Set(pg.cells.map((c) => +c.x.toFixed(3)).concat(pg.cells.map((c) => +(c.x + c.w).toFixed(3))));
