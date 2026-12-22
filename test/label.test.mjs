@@ -213,9 +213,7 @@ test('BN-R103 overrides survive the data file and a bulk change sets every selec
 
 // ---------- Marks: Icon Ctrl drafts and part icons (BN-R40 to BN-R46) ----------
 import { loadMarks, bakeMark, MARKS, isDraft } from '../site/label/marks.js';
-// The draft marks are kept out of the public repo; on a clone without them these tests skip.
-import { existsSync } from 'node:fs';
-const mtest = existsSync(new URL('marks/draft', site)) ? test : test.skip;
+const mtest = test;
 const markMap = await loadMarks(async (f) => rf(new URL(f, site), 'utf8'));
 const withSize = (mark) => sizes.map((s) => (s.height >= 9 ? { ...s, mark } : s));
 const mset = { colourRule: 'wera', sizeBar: false, marks: markMap };
@@ -275,7 +273,7 @@ mtest('Marks: drawn on the Liene sheet, the PDF and the D11, in the ink of the g
   const pdf = await buildPdf(PDFLib, it, () => prepare(fonts, blue, withSize('auto'), 'PDF', mset), 'letter');
   const off = await buildPdf(PDFLib, it, () => prepare(fonts, blue, withSize('off'), 'PDF', mset), 'letter');
   assert.ok(pdf.length > off.length + 500);
-  assert.ok(isDraft('mark-head-flat') && !isDraft('screw-socket'));
+  assert.ok(!isDraft('mark-head-flat') && !isDraft('screw-socket'));   // approved 2026-12-22
 });
 
 mtest('Marks: a nut or washer holds the top spot, the same place as a drive', () => {

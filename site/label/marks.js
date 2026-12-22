@@ -1,15 +1,13 @@
 // Marks and part icons from Icon Ctrl (BN-R40 to BN-R46).
-// marks/draft/ holds REV N's head, drive and part marks, shown before approval by Drew's choice
-// ("Yes, show them", 2026-12-21) and labelled as drafts wherever they are used. They must not ship in a
-// public release until Icon Ctrl's IC-R97 print check passes. On approval, move each file to marks/icons/
-// and change its status here; nothing else changes.
-// marks/icons/ holds whole-part icons from Icon Ctrl's public x0.0.12 release (Hardware group).
+// marks/draft/ is for marks shown before approval, tagged as drafts wherever they are used; it is empty now.
+// REV N's head, drive and part marks were approved by Drew on 2026-12-22 and moved to marks/icons/.
+// marks/icons/ holds those marks and the whole-part icons from Icon Ctrl's public x0.0.12 release (Hardware group).
 
 export const MARKS = {
-  'mark-drive-cross': 'draft', 'mark-drive-cross-ticks': 'draft', 'mark-drive-hex': 'draft', 'mark-drive-slot': 'draft', 'mark-drive-square': 'draft', 'mark-drive-star': 'draft',
-  'mark-head-button': 'draft', 'mark-head-flat': 'draft', 'mark-head-hex': 'draft', 'mark-head-pan': 'draft', 'mark-head-socket': 'draft',
-  'mark-top-insert': 'draft',
-  'mark-part-insert': 'draft', 'mark-part-nut': 'draft', 'mark-part-standoff': 'draft', 'mark-part-washer': 'draft',
+  'mark-drive-cross': 'icon', 'mark-drive-cross-ticks': 'icon', 'mark-drive-hex': 'icon', 'mark-drive-slot': 'icon', 'mark-drive-square': 'icon', 'mark-drive-star': 'icon',
+  'mark-head-button': 'icon', 'mark-head-flat': 'icon', 'mark-head-hex': 'icon', 'mark-head-pan': 'icon', 'mark-head-socket': 'icon',
+  'mark-top-insert': 'icon',
+  'mark-part-insert': 'icon', 'mark-part-nut': 'icon', 'mark-part-standoff': 'icon', 'mark-part-washer': 'icon',
   'screw-socket': 'icon', 'screw-machine': 'icon', bolt: 'icon', 'screw-set': 'icon', 'nut-hex': 'icon', 'nut-wing': 'icon', 'nut-cap': 'icon', washer: 'icon', 'threaded-insert': 'icon'
 };
 export const markFile = (key) => `marks/${MARKS[key] === 'draft' ? 'draft' : 'icons'}/${key}.svg`;

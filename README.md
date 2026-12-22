@@ -11,7 +11,7 @@ Bin Ctrl makes 36 mm wide labels, 6, 9 or 12 mm tall, for Gridfinity bins of scr
 - Prints full-bleed sheets for the Liene PixCut S1, a Letter or A4 PDF with crop marks for any printer, or 15 × 30 stickers for a NIIMBOT D11, over Bluetooth in Chrome or Edge.
 - Draws head and drive marks and part icons from Icon Ctrl.
 
-> **Draft marks.** Icon Ctrl's REV N head, drive and part marks are not in this repo. They stay on the maker's computer in `site/marks/draft/` (ignored by git) until Icon Ctrl's IC-R97 print check passes and Drew approves them; then each file moves to `site/marks/icons/` and its status changes in `site/label/marks.js`. Without them, labels use the part icons in `site/marks/icons/` (Icon Ctrl's public x0.0.12 release) or print text only, and say so.
+> **Marks.** `site/marks/icons/` holds Icon Ctrl's head, drive and part marks (REV N, approved by Drew on 2026-12-22) and its released part icons (x0.0.12). A new mark not yet approved goes in `site/marks/draft/` with status `'draft'` in `site/label/marks.js`, and the app tags it as a draft.
 - Runs in your browser and works offline. Your list stays on your device.
 - Optional: keep the list in a private GitHub repo of your own, to sync it between devices and keep a history of every change. The guide walks through it.
 
