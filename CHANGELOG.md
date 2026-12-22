@@ -2,6 +2,10 @@
 
 What changed in each version of [Bin Ctrl](https://woodwerd.github.io/bin-ctrl/), newest first. Versions are x-numbers until Bin Ctrl is released.
 
+## x0.0.3 · 2026-12-22
+- Bin Ctrl uses only its own marks. Part icon is gone from Settings: Marks at 9 and 12 mm is Head and drive or None, and a size saved as Part icon now reads as Head and drive.
+- The nine general part icons from Icon Ctrl (socket, pan and set screws, bolt, nuts, washer, insert) are removed. A part with no Bin Ctrl mark prints text only and says so.
+
 ## x0.0.2 · 2026-12-22
 - Head, drive and part marks are approved and published: the drive seen from above over the side profile of the head, nuts and washers from above, and inserts from above over a threaded side view. Every screw now carries its marks online, as it does in print, and the Draft marks tag is gone.
 - Approved by Drew on 2026-12-22 from the PDF and his local copy, before Icon Ctrl's IC-R97 print check on the Liene.

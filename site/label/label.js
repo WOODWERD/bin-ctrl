@@ -31,11 +31,11 @@ const MARK_GAP = 0.8;             // between the left-column mark or icon and th
 const DRIVE_GAP = 0.6;            // between the drive mark and the size line (BN-R43)
 const MARK_MIN = 3;               // smallest mark printed, mm (BN-R46, Icon Ctrl IC-R95)
 
-// Icon Ctrl keys (BN-R41, BN-R42). Marks are REV N, part icons REV M and N.
+// Bin Ctrl's own marks (BN-R41, BN-R42), drawn with Icon Ctrl (REV N) and approved by Drew on 2026-12-22.
+// Bin Ctrl never uses Icon Ctrl's general part icons (Drew, 2026-12-22).
 const DRIVE_MARK = { hex: 'mark-drive-hex', torx: 'mark-drive-star', 'cross-ph': 'mark-drive-cross', 'cross-pz': 'mark-drive-cross-ticks', slot: 'mark-drive-slot', square: 'mark-drive-square' };
 const HEAD_MARK = { socket: 'mark-head-socket', 'low-socket': 'mark-head-socket', button: 'mark-head-button', flat: 'mark-head-flat', pan: 'mark-head-pan', hex: 'mark-head-hex', flange: 'mark-head-hex' };
 const PART_MARK = { nut: 'mark-part-nut', washer: 'mark-part-washer', insert: 'mark-part-insert', standoff: 'mark-part-standoff' };
-const PART_ICON = { socket: 'screw-socket', pan: 'screw-machine', button: 'screw-button', flat: 'screw-flat', hex: 'bolt' };
 export function markKeys(b) {
   // The top view: the drive, or for an insert its rings seen from above (Drew, 2026-12-22)
   // Each spot holds one kind of view: top views in the top spot, side views below (Drew, 2026-12-22).
@@ -43,9 +43,7 @@ export function markKeys(b) {
   const TOP_PART = { nut: 'mark-part-nut', washer: 'mark-part-washer', insert: 'mark-top-insert' };
   const drive = DRIVE_MARK[b.drive] || TOP_PART[b.kind] || null;
   const head = b.kind === 'bolt' ? 'mark-head-hex' : HEAD_MARK[b.head] || (TOP_PART[b.kind] === PART_MARK[b.kind] ? null : PART_MARK[b.kind]) || null;
-  const icon = b.kind === 'bolt' ? 'bolt' : b.kind === 'set' ? 'screw-set' : b.kind === 'nut' ? ({ wing: 'nut-wing', cap: 'nut-cap' }[b.type] || 'nut-hex')
-    : b.kind === 'washer' ? 'washer' : b.kind === 'insert' ? 'threaded-insert' : b.kind === 'standoff' ? 'standoff' : PART_ICON[b.head] || null;
-  return { drive, head, icon, part: PART_MARK[b.kind] || null };
+  return { drive, head, part: PART_MARK[b.kind] || null };
 }
 
 // Short forms (SPEC section 3). Keys are stored; these are what print.
@@ -128,18 +126,17 @@ export function layout(fonts, b, size, route, opts = {}) {
   const L = lines(b);
   // No mark or icon is approved yet (BN-R40), so nothing is reserved unless the proof asks
   // to show where they will go (opts.mark). BN-R43: drive mark before the size line at every
-  // height; head mark left at 9 mm; part icon left at 12 mm.
+  // height; head mark left at 9 and 12 mm.
   // opts.have: the marks that exist (label/marks.js). A key that isn't there reserves no room, so the
   // label prints text only and `missing` says which mark it lacks (BN-R40).
   const mark = opts.mark ?? false, K0 = markKeys(b), have = opts.have || null;
   const K = have ? Object.fromEntries(Object.entries(K0).map(([k, v]) => [k, v && have.has(v) ? v : null])) : K0;
   // Head mark over drive mark in a narrow left column when each can be 3 mm (BN-R43).
   // Otherwise (Route A at 9 mm) the head mark fills the column and the drive mark sits before
-  // the size line. A 12 mm label may ask for the part icon instead (opts.icon): it needs 8 mm
-  // (Icon Ctrl IC-R39), so its drive mark goes before the size line.
+  // the size line.
   const half = (box.h - DRIVE_GAP) / 2;
-  const stacked = kind !== 'one' && half >= MARK_MIN && !(kind === 'three' && opts.icon);
-  const leftKey = kind === 'one' ? null : kind === 'three' && opts.icon ? K.icon : K.head;
+  const stacked = kind !== 'one' && half >= MARK_MIN;
+  const leftKey = kind === 'one' ? null : K.head;
   const inlineKey = stacked ? null : K.drive || (kind === 'one' ? K.part : null);
   const slot = mark && (leftKey || (stacked && K.drive)) ? (stacked ? half : box.h) : 0;
   const tx = box.x + (slot ? slot + MARK_GAP : 0), room = box.x + box.w - tx;
@@ -182,7 +179,7 @@ export function layout(fonts, b, size, route, opts = {}) {
   } else if (slot) slots.push({ x: box.x, y: box.y, s: slot, key: leftKey });
   if (inl) slots.push({ x: tx, y: sBase - inl, s: inl, key: inlineKey, small: inl < MARK_MIN });
   // Which marks this label wanted and couldn't have, for the readout
-  const wanted = !mark ? [] : kind === 'one' ? [K0.drive || K0.part] : kind === 'three' && opts.icon ? [K0.icon, K0.drive] : [K0.head, K0.drive];
+  const wanted = !mark ? [] : kind === 'one' ? [K0.drive || K0.part] : [K0.head, K0.drive];
   const missing = wanted.filter((k) => k && !(have ? have.has(k) : true));
   return {
     kind, box, h, w, paths, notes, text: out, slots, keys: K, missing, art: Math.max(0, -r.art), bar: bar && { ...bar, y: Math.max(0, -r.art), h: h - 2 * Math.max(0, -r.art) },

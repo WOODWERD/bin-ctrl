@@ -402,7 +402,7 @@ export function readData(text) {
   if (+j.version > VERSION) return { error: 'This file is from a newer Bin Ctrl.' };
   const taken = new Set(), held = [];
   const labels = (Array.isArray(j.labels) ? j.labels : []).map((r, i) => { const x = readLabel(r || {}, taken); if (x.why.length) held.push({ row: i + 1, why: x.why }); return x.label; });
-  const sizes = Array.isArray(j.sizes) && j.sizes.length ? j.sizes.map((s) => ({ key: String(s.key), height: +s.height, width: +s.width, measured: s.measured || false, mark: ['auto', 'icon', 'off'].includes(s.mark) ? s.mark : 'auto' })) : DEFAULT_SIZES();
+  const sizes = Array.isArray(j.sizes) && j.sizes.length ? j.sizes.map((s) => ({ key: String(s.key), height: +s.height, width: +s.width, measured: s.measured || false, mark: s.mark === 'off' ? 'off' : 'auto' })) : DEFAULT_SIZES();
   return { doc: { format: FORMAT, version: VERSION, sizes, tests: Array.isArray(j.tests) ? j.tests : [], labels }, held };
 }
 

@@ -1,14 +1,13 @@
-// Marks and part icons from Icon Ctrl (BN-R40 to BN-R46).
+// Bin Ctrl's own marks (BN-R40 to BN-R46), drawn with Icon Ctrl. Bin Ctrl never uses Icon Ctrl's general part icons (Drew, 2026-12-22).
 // marks/draft/ is for marks shown before approval, tagged as drafts wherever they are used; it is empty now.
 // REV N's head, drive and part marks were approved by Drew on 2026-12-22 and moved to marks/icons/.
-// marks/icons/ holds those marks and the whole-part icons from Icon Ctrl's public x0.0.12 release (Hardware group).
+// marks/icons/ holds those marks.
 
 export const MARKS = {
   'mark-drive-cross': 'icon', 'mark-drive-cross-ticks': 'icon', 'mark-drive-hex': 'icon', 'mark-drive-slot': 'icon', 'mark-drive-square': 'icon', 'mark-drive-star': 'icon',
   'mark-head-button': 'icon', 'mark-head-flat': 'icon', 'mark-head-hex': 'icon', 'mark-head-pan': 'icon', 'mark-head-socket': 'icon',
   'mark-top-insert': 'icon',
-  'mark-part-insert': 'icon', 'mark-part-nut': 'icon', 'mark-part-standoff': 'icon', 'mark-part-washer': 'icon',
-  'screw-socket': 'icon', 'screw-machine': 'icon', bolt: 'icon', 'screw-set': 'icon', 'nut-hex': 'icon', 'nut-wing': 'icon', 'nut-cap': 'icon', washer: 'icon', 'threaded-insert': 'icon'
+  'mark-part-insert': 'icon', 'mark-part-nut': 'icon', 'mark-part-standoff': 'icon', 'mark-part-washer': 'icon'
 };
 export const markFile = (key) => `marks/${MARKS[key] === 'draft' ? 'draft' : 'icons'}/${key}.svg`;
 export const isDraft = (key) => MARKS[key] === 'draft';
@@ -18,9 +17,7 @@ export const MARK_NAME = {
   'mark-drive-cross': 'Phillips drive', 'mark-drive-cross-ticks': 'Pozidriv drive', 'mark-drive-hex': 'hex drive', 'mark-drive-slot': 'slot drive', 'mark-drive-square': 'square drive', 'mark-drive-star': '6-lobe drive',
   'mark-head-button': 'button head', 'mark-head-flat': 'flat head', 'mark-head-hex': 'hex head', 'mark-head-pan': 'pan head', 'mark-head-socket': 'socket head',
   'mark-top-insert': 'insert top view',
-  'mark-part-insert': 'insert', 'mark-part-nut': 'nut', 'mark-part-standoff': 'standoff', 'mark-part-washer': 'washer',
-  'screw-socket': 'socket screw icon', 'screw-machine': 'pan screw icon', 'screw-button': 'button screw icon', 'screw-flat': 'flat screw icon', bolt: 'bolt icon', 'screw-set': 'set screw icon',
-  'nut-hex': 'nut icon', 'nut-wing': 'wing nut icon', 'nut-cap': 'cap nut icon', washer: 'washer icon', 'threaded-insert': 'insert icon', standoff: 'standoff icon'
+  'mark-part-insert': 'insert', 'mark-part-nut': 'nut', 'mark-part-standoff': 'standoff', 'mark-part-washer': 'washer'
 };
 
 // Icon Ctrl's files are one path with one transform: translate(a b) scale(s -s) translate(0 c), using M, m, c, l

@@ -9,9 +9,9 @@ Bin Ctrl makes 36 mm wide labels, 6, 9 or 12 mm tall, for Gridfinity bins of scr
 - Type a label, duplicate it at the next length, add a run of lengths at once, or paste a list such as `M3x20 SHCS A2`.
 - Screws can take Wera's drive colours, with a size bar in Wera's hex-key colours.
 - Prints full-bleed sheets for the Liene PixCut S1, a Letter or A4 PDF with crop marks for any printer, or 15 × 30 stickers for a NIIMBOT D11, over Bluetooth in Chrome or Edge.
-- Draws head and drive marks and part icons from Icon Ctrl.
+- Draws its own head, drive and part marks, drawn with Icon Ctrl. It never uses Icon Ctrl's general part icons.
 
-> **Marks.** `site/marks/icons/` holds Icon Ctrl's head, drive and part marks (REV N, approved by Drew on 2026-12-22) and its released part icons (x0.0.12). A new mark not yet approved goes in `site/marks/draft/` with status `'draft'` in `site/label/marks.js`, and the app tags it as a draft.
+> **Marks.** `site/marks/icons/` holds Bin Ctrl's 16 head, drive and part marks, drawn with Icon Ctrl (REV N) and approved by Drew on 2026-12-22. A new mark not yet approved goes in `site/marks/draft/` with status `'draft'` in `site/label/marks.js`, and the app tags it as a draft.
 - Runs in your browser and works offline. Your list stays on your device.
 - Optional: keep the list in a private GitHub repo of your own, to sync it between devices and keep a history of every change. The guide walks through it.
 

@@ -11,11 +11,11 @@ export function prepare(fonts, l, sizes, route, settings = {}) {
   // Overrides (BN-R103) are the label's own and hold through a rule change; the D11 ignores both.
   const c = !mono ? colourFor(l, settings.colourRule || 'wera') : { ground: '#fff', ink: '#000', colour: null, chosen: false };
   const bar = !mono ? barOf(l, settings.sizeBar !== false) : null;
-  // Marks (BN-R40 to BN-R46): the size's setting (Head and drive, Part icon or None), unless the label turns
+  // Marks (BN-R40 to BN-R46): the size's setting (Head and drive or None; an old Part icon setting reads as Head and drive), unless the label turns
   // its own off. settings.marks is the loaded map of baked paths; without it nothing is drawn.
   const markMap = settings.marks || null, setting = sizes.find((s) => s.key === size.key)?.mark || 'auto';
   const useMarks = !!markMap && setting !== 'off' && l.mark !== 'off';
-  const L = layout(fonts, l, size, route, { bar: !!bar, mark: useMarks, icon: setting === 'icon', have: markMap ? new Set(Object.keys(markMap)) : new Set() });
+  const L = layout(fonts, l, size, route, { bar: !!bar, mark: useMarks, have: markMap ? new Set(Object.keys(markMap)) : new Set() });
   const drawn = useMarks ? L.slots.filter((m) => !m.small && markMap[m.key]).map((m) => m.key) : [];
   return { L, size, ground: c.ground, ink: c.ink, colour: c.colour, chosen: !mono && !!c.chosen, bar, marks: useMarks ? markMap : null, drawn, missing: L.missing, setting };
 }

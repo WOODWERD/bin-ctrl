@@ -211,7 +211,7 @@ test('BN-R103 overrides survive the data file and a bulk change sets every selec
   assert.deepEqual(r.doc.labels.map((l) => [l.colour, l.bar]), [['hex', 'none'], ['hex', 'none'], [null, null]]);
 });
 
-// ---------- Marks: Icon Ctrl drafts and part icons (BN-R40 to BN-R46) ----------
+// ---------- Marks: Bin Ctrl's own head, drive and part marks (BN-R40 to BN-R46) ----------
 import { loadMarks, bakeMark, MARKS, isDraft } from '../site/label/marks.js';
 const mtest = test;
 const markMap = await loadMarks(async (f) => rf(new URL(f, site), 'utf8'));
@@ -238,24 +238,29 @@ mtest('Marks: Head and drive puts the drive (top view) over the head profile (si
   }
 });
 
-mtest('Marks: Part icon draws the whole part at 12 mm; None prints text only; the setting changes the label', () => {
+mtest('Marks: Head and drive or None; an old Part icon setting reads as Head and drive; no Icon Ctrl part icons', () => {
   const sock = M('M3', '20', { head: 'socket', drive: 'hex', size: '12' });
   const head = prepare(fonts, sock, withSize('auto'), 'B', mset);
-  const icon = prepare(fonts, sock, withSize('icon'), 'B', mset);
+  const old = prepare(fonts, sock, withSize('icon'), 'B', mset);
   const none = prepare(fonts, sock, withSize('off'), 'B', mset);
-  assert.ok(icon.drawn.includes('screw-socket')); assert.ok(!icon.drawn.includes('mark-head-socket'));
+  assert.deepEqual(head.drawn, ['mark-drive-hex', 'mark-head-socket']);
+  assert.equal(labelFile(old), labelFile(head));
   assert.deepEqual(none.drawn, []); assert.equal(none.L.slots.length, 0);
-  assert.notEqual(labelFile(head), labelFile(icon)); assert.notEqual(labelFile(head), labelFile(none));
+  assert.notEqual(labelFile(head), labelFile(none));
   assert.ok(none.L.text[0].cap >= head.L.text[0].cap);   // text gets the room back
+  assert.ok(Object.keys(MARKS).every((k) => k.startsWith('mark-')));
+  const r = c.readData(c.writeData({ ...c.emptyDoc(), sizes: withSize('icon') }));
+  assert.ok(r.doc.sizes.every((x) => x.mark === 'auto'));
 });
 
 mtest('Marks: a part with no mark prints text only, and the readout names what is missing', () => {
-  const flat = PH({ size: '12' });    // Icon Ctrl has no flat-screw part icon
-  const p = prepare(fonts, flat, withSize('icon'), 'B', mset);
-  assert.ok(!p.drawn.some((k) => k.startsWith('screw-')));
-  assert.deepEqual(p.missing, ['screw-flat']);
-  const k = c.checks(flat, { sizes: withSize('icon'), marks: 'icon', missingMarks: p.missing }).find((x) => x.id === 'BN-K08');
-  assert.match(k.text, /^No flat screw icon yet/);
+  const flat = PH({ size: '12' });
+  const { 'mark-head-flat': _, ...lack } = markMap;
+  const p = prepare(fonts, flat, withSize('auto'), 'B', { ...mset, marks: lack });
+  assert.deepEqual(p.drawn, ['mark-drive-cross']);
+  assert.deepEqual(p.missing, ['mark-head-flat']);
+  const k = c.checks(flat, { sizes: withSize('auto'), marks: 'auto', missingMarks: p.missing }).find((x) => x.id === 'BN-K08');
+  assert.match(k.text, /^No flat head mark yet/);
   const none = prepare(fonts, PH(), withSize('auto'), 'B', { ...mset, marks: {} });
   assert.deepEqual(none.drawn, []); assert.equal(none.L.slots.length, 0); assert.deepEqual(none.missing, ['mark-head-flat', 'mark-drive-cross']);
   assert.equal(c.checks(PH(), { sizes, marks: 'auto', missingMarks: [] }).find((x) => x.id === 'BN-K08'), undefined);
@@ -273,7 +278,7 @@ mtest('Marks: drawn on the Liene sheet, the PDF and the D11, in the ink of the g
   const pdf = await buildPdf(PDFLib, it, () => prepare(fonts, blue, withSize('auto'), 'PDF', mset), 'letter');
   const off = await buildPdf(PDFLib, it, () => prepare(fonts, blue, withSize('off'), 'PDF', mset), 'letter');
   assert.ok(pdf.length > off.length + 500);
-  assert.ok(!isDraft('mark-head-flat') && !isDraft('screw-socket'));   // approved 2026-12-22
+  assert.ok(!isDraft('mark-head-flat') && !isDraft('mark-drive-cross'));   // approved 2026-12-22
 });
 
 mtest('Marks: a nut or washer holds the top spot, the same place as a drive', () => {
