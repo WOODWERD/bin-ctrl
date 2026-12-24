@@ -2,6 +2,17 @@
 
 What changed in each version of [Bin Ctrl](https://woodwerd.github.io/bin-ctrl/), newest first. Versions are x-numbers until Bin Ctrl is released.
 
+## x0.0.6 · 2026-12-24
+- Inventory, a second view beside Labels, keeps the hardware record (hardware record x0.0.6, Gate B approved by Drew). Each part is Plenty, Few or Need to order, or not tracked. There are no counts. One tap sets a level, and a new Inventory light in the top bar says how many need ordering.
+- Every label is now a part, with its label inside it. A part can also have no bin label: Add part and Paste a list make them, and Give it a label sends one to Labels.
+- Each part keeps a history: every change is a dated row, and Undo adds a row that puts the level back.
+- To order lists every part at Need to order, grouped by source, with Copy part numbers and Plenty again.
+- Review shows proposals the hardware skill leaves in your repo. A design's Accept logs what it took, then asks Still Plenty? for each part, and adds parts it needs that you don't have at Need to order. An order's Accept sets the parts that came to Plenty and adds new ones. Later and Decline change nothing, and the file stays marked with what you chose.
+- The record file is now hardware-record.json, version 2, with stock, source and part number on each part. A file or repo from x0.0.5 reads as before, ids kept and stock empty, and the first sync copies bin-ctrl.json to the new name. uses.csv in the repo holds the history, and proposals/ holds the skill's proposals. Update every device: x0.0.5 only reads the old file.
+- With no level set, the Labels page looks exactly as before. With one set, Few and Need to order rows carry a small tag, and a part at Need to order still prints. Deleting a tracked part's label keeps the part in Inventory.
+- The CSV has stock, source, part_no and label columns, and the template has them. Export uses log saves the history as a CSV.
+- Bin Ctrl Inventory has its own line in the All tools menu, opening Bin Ctrl at Inventory.
+
 ## x0.0.5 · 2026-12-23
 - Screws have a Thread form (BN-R107): Machine, the default, or Plastic for thread-forming screws made for plastic (TXP, Plastite, PT, Delta PT). Plastic ends the head and drive on the detail line, as in Pan · T · Plastic, at 9 and 12 mm and on the D11. Machine prints nothing, so every existing label is unchanged.
 - When the detail line is short of room, the grade and finish go first, then the drive, and Plastic stays.

@@ -32,8 +32,8 @@ test('BN-A50 first sync writes the labels and a README; the token only ever goes
   const f = fakeGitHub(), local = docOf(M('M3', '8'));
   const r = await syncOnce({ gh: f.gh, repo: 'me/bins', local, base: null, sha: null });
   assert.equal(r.status, 'synced');
-  assert.ok(f.files.has('bin-ctrl.json') && f.files.has('README.md'));
-  assert.deepEqual(c.readData(f.files.get('bin-ctrl.json').text).doc, local);
+  assert.ok(f.files.has(RECORD_PATH) && f.files.has('README.md'));
+  assert.deepEqual(c.readData(f.files.get(RECORD_PATH).text).doc, local);
   for (const s of f.seen) { assert.ok(!s.url.includes('SECRET'), 'token never in a URL'); assert.equal(s.auth, 'Bearer github_pat_SECRET'); }
   assert.ok(f.seen.every((s) => s.url.startsWith('https://api.github.com/repos/me/bins')), 'only the data repo is asked');
   for (const file of f.files.values()) assert.ok(!file.text.includes('SECRET'));
@@ -45,7 +45,7 @@ test('BN-A51 a change here goes up as one commit that says what changed', async 
   const next = structuredClone(r1.record); next.labels.push(M('M3', '10')); next.labels[0].status = 'printed';
   const r2 = await syncOnce({ gh: f.gh, repo: 'me/bins', local: next, base: r1.base, sha: r1.sha });
   assert.equal(r2.message, 'Bin Ctrl: 1 label added, 1 marked printed');
-  assert.equal(f.files.get('bin-ctrl.json').message, r2.message);
+  assert.equal(f.files.get(RECORD_PATH).message, r2.message);
 });
 
 test('BN-A53 two devices change different fields of one label: both kept, no question', async () => {
@@ -56,7 +56,7 @@ test('BN-A53 two devices change different fields of one label: both kept, no que
   const mine = structuredClone(r1.record); mine.labels[0].copies = 3;
   const r2 = await syncOnce({ gh: f.gh, repo: 'me/bins', local: mine, base: r1.base, sha: r1.sha });
   assert.equal(r2.status, 'synced');
-  const up = c.readData(f.files.get('bin-ctrl.json').text).doc.labels.find((l) => l.id === id);
+  const up = c.readData(f.files.get(RECORD_PATH).text).doc.labels.find((l) => l.id === id);
   assert.deepEqual([up.where, up.copies], ['Case 2', 3]);
 });
 

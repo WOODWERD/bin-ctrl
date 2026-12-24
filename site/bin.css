@@ -107,3 +107,49 @@ a.key{text-decoration:none;display:inline-flex;align-items:center}
 .segc button:disabled{opacity:.45;cursor:not-allowed}
 /* Draft marks tag (Icon Ctrl REV N, not approved) */
 .drafttag{display:inline-block;padding:1px 7px;border:1px dashed var(--warn, #C4944A);border-radius:999px;color:var(--warn, #C4944A);font:600 11px/1.5 Inter,Arial,sans-serif;letter-spacing:.04em;text-transform:uppercase;vertical-align:1px}
+
+/* ---------- Inventory (hardware record Gate B, boards BN-S20 to S28) ---------- */
+.irow{display:grid;grid-template-columns:162px minmax(0,1fr) auto;gap:8px 13px;align-items:center;min-height:48px;padding:5px 8px;border-bottom:1px solid var(--line);font-size:var(--t-cap);background:var(--surface);position:relative;cursor:pointer}
+.irow.sel{background:var(--accent-tint)}
+.irow.sel::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--ink)}
+.irow .thumb{line-height:0}
+.irow .thumb svg{display:block;width:auto;max-width:162px;height:auto;max-height:44px;border-radius:2px;box-shadow:0 0 0 1px var(--line)}
+.irow .src{display:flex;flex-direction:column;min-width:0}
+.irow .src span:first-child{color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.irow .src .mono{font:var(--t-micro) "JetBrains Mono",monospace}
+.nolab{display:flex;flex-direction:column;justify-content:center;width:162px;min-height:40px;padding:3px 8px;border:1px dashed var(--strong);border-radius:2px;line-height:1.25;box-sizing:border-box}
+.nolab b{font:500 var(--t-cap) "JetBrains Mono",monospace}
+.nolab span{font-size:var(--t-micro);color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nolab i{font-style:normal;font-size:var(--t-micro);letter-spacing:.08em;text-transform:uppercase;color:var(--soft)}
+.stk{display:inline-flex;border:1px solid var(--strong);border-radius:8px;overflow:hidden;flex:none}
+.stk button{height:28px;padding:0 8px;border:0;border-left:1px solid var(--strong);background:transparent;color:var(--soft);font:500 var(--t-micro) Inter,Arial,sans-serif;letter-spacing:.04em;cursor:pointer}
+.stk button:first-child{border-left:0}
+.stk button:disabled{cursor:default}
+.stk button[aria-pressed="true"].s-plenty{background:var(--ok);color:#fff}
+.stk button[aria-pressed="true"].s-few{background:var(--attention);color:#0C0B09}
+.stk button[aria-pressed="true"].s-order{background:var(--fault);color:#fff}
+.stk button[aria-pressed="true"].s-none{background:var(--ink);color:var(--ground)}
+.stk.big button{height:38px;padding:0 13px;font-size:var(--t-cap)}
+.hrows{list-style:none;margin:0;padding:0}
+.hrows li{display:grid;grid-template-columns:78px 50px minmax(0,1fr) auto;gap:8px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line);font:var(--t-cap) "JetBrains Mono",monospace;color:var(--soft)}
+.hrows .lv{color:var(--ink)}
+.hrows .why{font-family:Inter,Arial,sans-serif}
+.hrows li.undone .lv,.hrows li.undone .why{text-decoration:line-through;color:var(--soft)}
+.queue{display:flex;gap:13px;flex-wrap:wrap}
+.qi{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:8px 13px;border:1px solid var(--strong);border-radius:8px;background:transparent;color:var(--soft);font:inherit;font-size:var(--t-cap);cursor:pointer;text-align:left}
+.qi b{color:var(--ink);font-weight:600}
+.qi.on{border-color:var(--ink);box-shadow:inset 3px 0 0 var(--ink)}
+.key.sm{height:28px;padding:0 10px;font-size:var(--t-cap)}
+.tag.few{border-color:var(--attention);color:var(--ink)}
+.tag.order{border-color:var(--fault);color:var(--fault)}
+.st.bad::before{background:var(--fault);box-shadow:none}
+.ptab{width:100%;border-collapse:collapse;font-size:var(--t-cap)}
+.ptab th{text-align:left;font-weight:500;color:var(--soft);font-size:var(--t-micro);letter-spacing:.08em;text-transform:uppercase;padding:5px 8px 5px 0;border-bottom:1px solid var(--strong)}
+.ptab td{padding:5px 8px 5px 0;border-bottom:1px solid var(--line);vertical-align:middle}
+.ptab td.m{font-family:"JetBrains Mono",monospace}
+.ptab .soft,.soft{color:var(--soft)}
+.panel.inner{margin-top:8px}
+@media (max-width:767px){.irow{grid-template-columns:minmax(0,1fr) auto}.irow .src{display:none}.irow .thumb svg{max-width:100%}.nolab{width:100%}.hrows li{grid-template-columns:70px 44px minmax(0,1fr) auto}}
+.split.inv{grid-template-columns:minmax(0,1.618fr) minmax(0,1fr)}
+@media (max-width:767px){.split.inv{grid-template-columns:minmax(0,1fr)}body:not(.open) .split.inv .detailcol{display:none}}
+#inventory .count{white-space:normal;min-width:0}

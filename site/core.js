@@ -1,4 +1,4 @@
-// Bin Ctrl rules, spec x0.0.5. Pure: no DOM, runs in Node (tests) and the browser.
+// Bin Ctrl rules, spec x0.0.5 and the hardware record x0.0.6. Pure: no DOM, runs in Node (tests) and the browser.
 import { readColourChoice, readBarChoice, colourChoiceName } from './label/colour.js';
 import { MARK_NAME } from './label/marks.js';
 // Vocabularies, typed forms, the list order, fast entry, the data file, CSV, and the merge for sync.
@@ -191,7 +191,14 @@ export const now = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z');
 
 // Thread form (BN-R107): null is Machine, the default, and prints nothing. Screws only.
 export const THREAD_FORMS = [{ key: 'plastic', name: 'Plastic', short: 'Plastic', words: ['txp', 'plastite', 'pt', 'delta-pt', 'thread-forming', 'forming'] }];
-export const BLANK = { kind: 'screw', thread: null, length: null, head: null, drive: null, driveSize: '', threadForm: null, type: null, material: null, finish: null, size: '9', mark: 'auto', colour: null, bar: null, copies: 1, where: '', note: '', status: 'new' };
+// Stock (BN-R111): three levels and no counts. null is Not tracked.
+export const STOCK = [{ key: 'plenty', name: 'Plenty', short: 'Plenty', words: ['plenty'] }, { key: 'few', name: 'Few', short: 'Few', words: ['few', 'low'] },
+  { key: 'order', name: 'Need to order', short: 'Order', words: ['order', 'need-to-order', 'reorder', 'out'] }];
+// A part (Call A): what it is, its stock, source and Where, and its label's print settings. In memory the
+// part is one flat object, as a label always was; nolabel marks a part with no bin label (BN-R113).
+export const BLANK = { kind: 'screw', thread: null, length: null, head: null, drive: null, driveSize: '', threadForm: null, type: null, material: null, finish: null, size: '9', mark: 'auto', colour: null, bar: null, copies: 1, where: '', note: '', status: 'new',
+  stock: null, source: '', partNo: '', nolabel: false };
+export const LABEL_KEYS = ['size', 'mark', 'colour', 'bar', 'copies', 'status'];
 export function makeLabel(fields = {}, taken = new Set()) {
   const t = now();
   return { id: newId(taken), ...structuredClone(BLANK), ...structuredClone(fields), added: today(), changed: t };
@@ -352,7 +359,7 @@ const markWord = (l) => (l.kind === 'screw' ? (nameOf(HEADS, l.head) || 'head').
 
 // ---------- search (BN-R03) ----------
 export function searchText(l) {
-  const parts = [threadText(l.thread), l.length?.value, nameOf(KINDS, l.kind), ...(KINDS.find((k) => k.key === l.kind)?.words || []), l.where, l.note, l.status];
+  const parts = [threadText(l.thread), l.length?.value, nameOf(KINDS, l.kind), ...(KINDS.find((k) => k.key === l.kind)?.words || []), l.where, l.note, l.status, l.source, l.partNo, nameOf(STOCK, l.stock)];
   for (const [list, key] of [[HEADS, l.head], [DRIVES, l.drive], [MATERIALS, l.material], [FINISHES, l.finish], [TYPES[l.kind] || [], l.type]]) {
     const v = list.find((x) => x.key === key); if (v) parts.push(v.key, v.name, v.short, ...v.words);
   }
@@ -364,14 +371,23 @@ export function searchText(l) {
 export const matches = (l, q) => { const s = searchText(l); return String(q).toLowerCase().replace(/[-_]/g, ' ').split(/\s+/).filter(Boolean).every((w) => s.includes(w)); };
 
 // ---------- the data file (SPEC section 7) ----------
-export const FORMAT = 'bin-ctrl', VERSION = 1;
+// Version 2 is the hardware record (Call A): parts, each with its label inside it or none. Version 1 reads in (BN-A84).
+export const FORMAT = 'hardware-record', VERSION = 2, OLD_FORMAT = 'bin-ctrl';
 export const DEFAULT_SIZES = () => [
   { key: '6', height: 6, width: 36, measured: false, mark: 'auto' },
   { key: '9', height: 9, width: 36, measured: false, mark: 'auto' },
   { key: '12', height: 12, width: 36, measured: false, mark: 'auto' }
 ];
 export const emptyDoc = () => ({ format: FORMAT, version: VERSION, sizes: DEFAULT_SIZES(), tests: [], labels: [] });
-export const writeData = (doc) => JSON.stringify({ format: FORMAT, version: VERSION, sizes: doc.sizes, tests: doc.tests || [], labels: doc.labels }, null, 2) + '\n';
+// One part as the file holds it: the label's settings in label, or null
+export function toPart(l) {
+  const { size, mark, colour, bar, copies, status, nolabel, ...rest } = { ...BLANK, ...l };
+  const { id, kind, thread, length, head, drive, driveSize, threadForm, type, material, finish, stock, source, partNo, where, note, added, changed } = rest;
+  return { id, kind, thread, length, head, drive, driveSize, threadForm, type, material, finish, stock, source, partNo, where, note,
+    label: nolabel ? null : { size, mark, colour, bar, copies, status }, added, changed };
+}
+export const fromPart = (p) => (p && typeof p === 'object' ? { ...p, ...(p.label && typeof p.label === 'object' ? p.label : {}), label: undefined, nolabel: p.label === null } : {});
+export const writeData = (doc) => JSON.stringify({ format: FORMAT, version: VERSION, sizes: doc.sizes, tests: doc.tests || [], parts: doc.labels.map(toPart) }, null, 2) + '\n';
 
 const pick = (list, v) => { if (v == null || v === '') return null; const w = String(v).trim().toLowerCase(); const x = list.find((i) => i.key === w || i.name?.toLowerCase() === w || i.short?.toLowerCase() === w || i.words?.includes(w.replace(/\s+/g, '-'))); return x ? x.key : undefined; };
 // One label from a file, read leniently: keys, full names or short forms (BN-R91, BN-A61)
@@ -399,6 +415,9 @@ export function readLabel(raw, taken) {
   l.copies = Math.max(1, parseInt(raw.copies, 10) || 1);
   l.where = String(raw.where ?? ''); l.note = String(raw.note ?? '');
   l.status = String(raw.status).toLowerCase() === 'printed' ? 'printed' : 'new';
+  { const sv = pick(STOCK, raw.stock); if (sv === undefined && !/^not tracked$/i.test(String(raw.stock).trim())) why.push(`stock "${raw.stock}"`); l.stock = sv || null; }
+  l.source = String(raw.source ?? '').trim(); l.partNo = String(raw.partNo ?? '').trim();
+  l.nolabel = raw.nolabel === true;
   l.added = /^\d{4}-\d{2}-\d{2}$/.test(raw.added) ? raw.added : today();
   l.changed = typeof raw.changed === 'string' ? raw.changed : now();
   return { label: l, why };
@@ -407,20 +426,22 @@ export function readLabel(raw, taken) {
 export function readData(text) {
   let j;
   try { j = JSON.parse(text); } catch { return { error: 'This file isn\'t JSON Bin Ctrl can read.' }; }
-  if (!j || j.format !== FORMAT) return { error: 'This file isn\'t a Bin Ctrl file.' };
-  if (+j.version > VERSION) return { error: 'This file is from a newer Bin Ctrl.' };
+  const old = j?.format === OLD_FORMAT;
+  if (!j || (j.format !== FORMAT && !old)) return { error: 'This file isn\'t a Bin Ctrl file.' };
+  if (old ? +j.version > 1 : +j.version > VERSION) return { error: 'This file is from a newer Bin Ctrl.' };
   const taken = new Set(), held = [];
-  const labels = (Array.isArray(j.labels) ? j.labels : []).map((r, i) => { const x = readLabel(r || {}, taken); if (x.why.length) held.push({ row: i + 1, why: x.why }); return x.label; });
+  const rows = old ? (Array.isArray(j.labels) ? j.labels : []) : (Array.isArray(j.parts) ? j.parts.map(fromPart) : []);
+  const labels = rows.map((r, i) => { const x = readLabel(r || {}, taken); if (x.why.length) held.push({ row: i + 1, why: x.why }); return x.label; });
   const sizes = Array.isArray(j.sizes) && j.sizes.length ? j.sizes.map((s) => ({ key: String(s.key), height: +s.height, width: +s.width, measured: s.measured || false, mark: s.mark === 'off' ? 'off' : 'auto' })) : DEFAULT_SIZES();
   return { doc: { format: FORMAT, version: VERSION, sizes, tests: Array.isArray(j.tests) ? j.tests : [], labels }, held };
 }
 
 // ---------- CSV (SPEC section 7) ----------
-export const CSV_COLUMNS = ['id', 'kind', 'system', 'thread', 'pitch_or_tpi', 'length', 'length_unit', 'head', 'drive', 'drive_size', 'thread_form', 'type', 'material', 'finish', 'size', 'mark', 'colour', 'thread_bar', 'copies', 'where', 'note', 'status'];
+export const CSV_COLUMNS = ['id', 'kind', 'system', 'thread', 'pitch_or_tpi', 'length', 'length_unit', 'head', 'drive', 'drive_size', 'thread_form', 'type', 'material', 'finish', 'size', 'mark', 'colour', 'thread_bar', 'copies', 'where', 'note', 'status', 'stock', 'source', 'part_no', 'label'];
 const csvCell = (v) => { const s = v == null ? '' : String(v); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 export function toCsv(labels) {
   const rows = labels.map((l) => [l.id, l.kind, l.thread?.system || '', l.thread?.size || l.thread?.raw || '', l.thread?.system === 'unified' ? l.thread.tpi : l.thread?.pitch || '', l.length?.value || '', l.length?.unit || '',
-    l.head, l.drive, l.driveSize, l.threadForm || '', l.type, l.material, l.finish, l.size, l.mark, l.colour ? colourChoiceName(l.colour) : '', l.bar ? (l.bar === 'none' ? 'None' : `M${l.bar}`) : '', l.copies, l.where, l.note, l.status]);
+    l.head, l.drive, l.driveSize, l.threadForm || '', l.type, l.material, l.finish, l.size, l.mark, l.colour ? colourChoiceName(l.colour) : '', l.bar ? (l.bar === 'none' ? 'None' : `M${l.bar}`) : '', l.copies, l.where, l.note, l.status, nameOf(STOCK, l.stock), l.source, l.partNo, l.nolabel ? 'no' : 'yes']);
   return [CSV_COLUMNS, ...rows].map((r) => r.map(csvCell).join(',')).join('\n') + '\n';
 }
 export function parseCsv(text) {
@@ -449,7 +470,7 @@ export function readCsv(text) {
     }
     const unit = /^(in|inch|")$/i.test(o.length_unit) ? 'in' : /^mm$/i.test(o.length_unit) ? 'mm' : null;
     const length = o.length ? parseLength(o.length, thread, unit) : null;
-    const x = readLabel({ id: o.id, kind: o.kind, thread, length, head: o.head, drive: o.drive, driveSize: o.drive_size, threadForm: o.thread_form, type: o.type, material: o.material, finish: o.finish, size: o.size || '9', mark: o.mark || 'auto', colour: o.colour, bar: o.thread_bar ?? o.bar, copies: o.copies, where: o.where, note: o.note, status: o.status }, taken);
+    const x = readLabel({ id: o.id, kind: o.kind, thread, length, head: o.head, drive: o.drive, driveSize: o.drive_size, threadForm: o.thread_form, type: o.type, material: o.material, finish: o.finish, size: o.size || '9', mark: o.mark || 'auto', colour: o.colour, bar: o.thread_bar ?? o.bar, copies: o.copies, where: o.where, note: o.note, status: o.status, stock: o.stock, source: o.source, partNo: o.part_no, nolabel: /^(no|none|n)$/i.test(o.label || '') }, taken);
     if (x.why.length) held.push({ row: i + 2, why: x.why });
     return x.label;
   });
@@ -469,26 +490,38 @@ export function setOnLabels(labels, ids, key, value) {
 // Key order doesn't matter: a label read from a file and the same label made here compare equal
 const canon = (v) => (Array.isArray(v) ? v.map(canon) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v);
 export const same = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
-const FIELDS = ['kind', 'thread', 'length', 'head', 'drive', 'driveSize', 'threadForm', 'type', 'material', 'finish', 'size', 'mark', 'colour', 'bar', 'copies', 'where', 'note', 'status'];
+const FIELDS = ['kind', 'thread', 'length', 'head', 'drive', 'driveSize', 'threadForm', 'type', 'material', 'finish', 'size', 'mark', 'colour', 'bar', 'copies', 'where', 'note', 'status', 'stock', 'source', 'partNo', 'nolabel'];
+export const STOCK_FIELDS = ['stock', 'source', 'partNo'];
 const byId = (arr, k = 'id') => new Map((arr || []).map((x) => [x[k], x]));
 
 export function diffDocs(base, cur) {
   const b = byId(base?.labels), c = byId(cur?.labels);
-  let added = 0, removed = 0, changed = 0, printed = 0;
-  for (const [id, l] of c) { const o = b.get(id); if (!o) added++; else if (!same(strip(o), strip(l))) { changed++; if (o.status !== 'printed' && l.status === 'printed') printed++; } }
-  for (const id of b.keys()) if (!c.has(id)) removed++;
+  let added = 0, removed = 0, changed = 0, printed = 0, stock = 0, bare = 0, bareGone = 0;
+  for (const [id, l] of c) {
+    const o = b.get(id); if (!o) { added++; if (l.nolabel) bare++; continue; }
+    const so = strip(o), sl = strip(l);
+    if (same(so, sl)) continue;
+    changed++;
+    if (o.status !== 'printed' && l.status === 'printed') printed++;
+    else if (same(Object.fromEntries(Object.entries(so).filter(([k]) => !STOCK_FIELDS.includes(k))), Object.fromEntries(Object.entries(sl).filter(([k]) => !STOCK_FIELDS.includes(k))))) stock++;
+  }
+  for (const [id, o] of b) if (!c.has(id)) { removed++; if (o.nolabel) bareGone++; }
   const settings = !same(base?.sizes, cur?.sizes) || !same(base?.tests, cur?.tests);
-  return { added, removed, changed, printed, settings, total: added + removed + changed + (settings ? 1 : 0) };
+  return { added, removed, changed, printed, stock, bare, bareGone, settings, total: added + removed + changed + (settings ? 1 : 0) };
 }
 // A field a label was saved without reads as its default, so a new field (Thread form, BN-R107) isn't a change
 const strip = (l) => { const { changed, ...rest } = { ...BLANK, ...l }; return rest; };
 const n = (k, one, many = one + 's') => `${k} ${k === 1 ? one : many}`;
 export function commitMessage(base, cur) {
   const d = diffDocs(base, cur), parts = [];
-  if (d.added) parts.push(`${n(d.added, 'label')} added`);
-  if (d.changed - d.printed) parts.push(`${n(d.changed - d.printed, 'label')} changed`);
+  // A part with a label is still counted as a label, so a labels-only record reads as before (BN-R117)
+  if (d.added - d.bare) parts.push(`${n(d.added - d.bare, 'label')} added`);
+  if (d.bare) parts.push(`${n(d.bare, 'part')} added`);
+  if (d.changed - d.printed - d.stock) parts.push(`${n(d.changed - d.printed - d.stock, 'label')} changed`);
+  if (d.stock) parts.push(`stock set on ${n(d.stock, 'part')}`);
   if (d.printed) parts.push(`${d.printed} marked printed`);
-  if (d.removed) parts.push(`${n(d.removed, 'label')} deleted`);
+  if (d.removed - d.bareGone) parts.push(`${n(d.removed - d.bareGone, 'label')} deleted`);
+  if (d.bareGone) parts.push(`${n(d.bareGone, 'part')} deleted`);
   if (d.settings) parts.push('settings changed');
   return 'Bin Ctrl: ' + (parts.join(', ') || 'no changes');
 }

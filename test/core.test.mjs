@@ -140,7 +140,8 @@ test('BN-R88 commit messages say what changed', () => {
 test('The download template reads in full, with new ids', async () => {
   const { readFileSync } = await import('node:fs');
   const r = c.readCsv(readFileSync(new URL('../site/bin-ctrl-template.csv', import.meta.url), 'utf8'));
-  assert.equal(r.labels.length, 9); assert.deepEqual(r.held, []);
+  assert.equal(r.labels.length, 10); assert.deepEqual(r.held, []);
+  const bag = r.labels[9]; assert.deepEqual([bag.nolabel, bag.stock, bag.source], [true, 'order', 'McMaster-Carr'], 'the last row is a part with no bin label');
   assert.ok(r.labels.every((l) => /^bn_/.test(l.id) && l.status === 'new'));
   assert.deepEqual(r.labels[4].thread, { system: 'unified', size: '#8', tpi: 32 });
 });
