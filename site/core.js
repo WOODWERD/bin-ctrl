@@ -189,7 +189,9 @@ export const newId = (taken = new Set()) => { let id; do id = 'bn_' + rand(); wh
 export const today = () => { const d = new Date(), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }; // local date
 export const now = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z');
 
-export const BLANK = { kind: 'screw', thread: null, length: null, head: null, drive: null, driveSize: '', type: null, material: null, finish: null, size: '9', mark: 'auto', colour: null, bar: null, copies: 1, where: '', note: '', status: 'new' };
+// Thread form (BN-R107): null is Machine, the default, and prints nothing. Screws only.
+export const THREAD_FORMS = [{ key: 'plastic', name: 'Plastic', short: 'Plastic', words: ['txp', 'plastite', 'pt', 'delta-pt', 'thread-forming', 'forming'] }];
+export const BLANK = { kind: 'screw', thread: null, length: null, head: null, drive: null, driveSize: '', threadForm: null, type: null, material: null, finish: null, size: '9', mark: 'auto', colour: null, bar: null, copies: 1, where: '', note: '', status: 'new' };
 export function makeLabel(fields = {}, taken = new Set()) {
   const t = now();
   return { id: newId(taken), ...structuredClone(BLANK), ...structuredClone(fields), added: today(), changed: t };
@@ -220,6 +222,7 @@ const PHRASES = [
 // folded to the paste grammar before the words are read. A leading part number is kept in the note.
 const CATALOGUE = [
   [/^\s*(\d{4,5}[A-Z]\d{1,4})\b/, ' part-$1 '],
+  [/\bThread[-\s]+Forming(?:\s+Screws?)?(?:\s+for\s+Plastics?)?/gi, ' thread-forming '], [/\bDelta[-\s]+PT\b/gi, ' delta-pt '], // BN-R107: "for Plastic" here isn't Nylon
   [/\bM(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*mm\s*(?:Thread\s+Size|Thread|Size)\s*,?\s*(\d+(?:\.\d+)?)\s*mm\s+(?:Long|Installed\s+Length|Length)\b/gi, ' M$1x$2x$3 '],
   [/\bM(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*mm\s*(?:Thread\s+Size|Thread|Size)\b/gi, ' M$1x$2 '],
   [/(^|[\s,])(#?\d{1,2}-\d{2,3}|\d+\/\d+["″]?-\d{1,3})\s+Thread(?:\s+Size)?\s*,?\s*([\d./-]+)["″]?\s+(?:Long|Installed\s+Length|Length)\b/gi, (m, a, t, l) => `${a} ${t.replace(/["″]/g, '')}x${l} `],
@@ -245,7 +248,7 @@ export function parseLine(line) {
   s = s.replace(/(\d)\s+(\d+\/\d+)/g, '$1-$2'); // 1 1/4 → 1-1/4
   for (const [re, to] of PHRASES) s = s.replace(re, to);
   const raw = s.trim().split(/\s+|,\s+/).filter(Boolean);
-  const f = { kind: null, thread: null, length: null, head: null, drive: null, driveSize: '', type: null, material: null, finish: null };
+  const f = { kind: null, thread: null, length: null, head: null, drive: null, driveSize: '', threadForm: null, type: null, material: null, finish: null };
   const note = []; let why = '', badThread = '';
   const words = raw.map((w) => w.replace(/[,;]+$/, '')).filter(Boolean);
   // kind first, so type words read right
@@ -289,6 +292,8 @@ export function parseLine(line) {
     if (hd && !f.head && (kind === 'screw' || !f.kind)) { f.head = hd.key; continue; }
     const dr = findWord(DRIVES, w);
     if (dr && !f.drive && kind !== 'nut' && kind !== 'washer') { f.drive = dr.key; lastDrive = true; continue; }
+    const tf = findWord(THREAD_FORMS, w);
+    if (tf && !f.threadForm) { f.threadForm = tf.key; continue; }
     const mt = findWord(MATERIALS, w);
     if (mt && !f.material) { f.material = mt.key; continue; }
     const fi = findWord(FINISHES, w);
@@ -300,6 +305,7 @@ export function parseLine(line) {
   if (f.finish && !f.material) f.material = 'steel';
   if (f.kind === 'screw' && !f.drive && (hexWord || f.head === 'socket' || f.head === 'low-socket')) f.drive = 'hex'; // a socket cap is a hex drive
   if (f.kind === 'screw' && f.head === 'socket' && f.drive === 'hex' && !f.driveSize && f.thread?.system === 'metric') f.driveSize = SOCKET_KEY[f.thread.size] || '';
+  if (f.kind !== 'screw') f.threadForm = null;
   if (!['screw', 'set'].includes(f.kind)) { if (f.kind !== 'bolt') f.head = null; if (f.kind !== 'set') { f.drive = null; f.driveSize = ''; } }
   if (!NEEDS_LENGTH.has(f.kind) && f.kind !== 'other' && f.length && f.kind !== 'nut' && f.kind !== 'washer') f.length = null;
   if (f.kind === 'nut' || f.kind === 'washer') f.length = null;
@@ -350,6 +356,8 @@ export function searchText(l) {
   for (const [list, key] of [[HEADS, l.head], [DRIVES, l.drive], [MATERIALS, l.material], [FINISHES, l.finish], [TYPES[l.kind] || [], l.type]]) {
     const v = list.find((x) => x.key === key); if (v) parts.push(v.key, v.name, v.short, ...v.words);
   }
+  // Thread form by its own words only: plastic already finds Nylon (BN-R107)
+  if (l.kind === 'screw' && l.threadForm) parts.push(...(THREAD_FORMS.find((x) => x.key === l.threadForm)?.words || []));
   if (l.drive && l.driveSize) parts.push(`${l.drive === 'torx' ? 'T' : (DRIVES.find((d) => d.key === l.drive)?.short || '')}${l.driveSize}`, l.driveSize);
   return parts.filter(Boolean).join(' ').toLowerCase().replace(/[-_]/g, ' ');
 }
@@ -383,6 +391,7 @@ export function readLabel(raw, taken) {
   for (const [k, list] of [['head', HEADS], ['drive', DRIVES], ['material', MATERIALS], ['finish', FINISHES]]) { const v = pick(list, raw[k]); if (v === undefined) why.push(`${k} "${raw[k]}"`); l[k] = v || null; }
   const tv = pick(TYPES[l.kind] || [], raw.type); if (tv === undefined) why.push(`type "${raw.type}"`); l.type = tv || null;
   l.driveSize = raw.driveSize != null ? String(raw.driveSize) : '';
+  { const v = pick(THREAD_FORMS, raw.threadForm); if (v === undefined && !/^machine$/i.test(String(raw.threadForm).trim())) why.push(`thread form "${raw.threadForm}"`); l.threadForm = l.kind === 'screw' ? v || null : null; }
   l.size = raw.size != null ? String(raw.size) : '9';
   l.mark = ['auto', 'on', 'off'].includes(raw.mark) ? raw.mark : 'auto';
   { const cv = readColourChoice(raw.colour); if (cv === undefined) why.push(`colour "${raw.colour}"`); l.colour = cv ?? null; }
@@ -407,11 +416,11 @@ export function readData(text) {
 }
 
 // ---------- CSV (SPEC section 7) ----------
-export const CSV_COLUMNS = ['id', 'kind', 'system', 'thread', 'pitch_or_tpi', 'length', 'length_unit', 'head', 'drive', 'drive_size', 'type', 'material', 'finish', 'size', 'mark', 'colour', 'thread_bar', 'copies', 'where', 'note', 'status'];
+export const CSV_COLUMNS = ['id', 'kind', 'system', 'thread', 'pitch_or_tpi', 'length', 'length_unit', 'head', 'drive', 'drive_size', 'thread_form', 'type', 'material', 'finish', 'size', 'mark', 'colour', 'thread_bar', 'copies', 'where', 'note', 'status'];
 const csvCell = (v) => { const s = v == null ? '' : String(v); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 export function toCsv(labels) {
   const rows = labels.map((l) => [l.id, l.kind, l.thread?.system || '', l.thread?.size || l.thread?.raw || '', l.thread?.system === 'unified' ? l.thread.tpi : l.thread?.pitch || '', l.length?.value || '', l.length?.unit || '',
-    l.head, l.drive, l.driveSize, l.type, l.material, l.finish, l.size, l.mark, l.colour ? colourChoiceName(l.colour) : '', l.bar ? (l.bar === 'none' ? 'None' : `M${l.bar}`) : '', l.copies, l.where, l.note, l.status]);
+    l.head, l.drive, l.driveSize, l.threadForm || '', l.type, l.material, l.finish, l.size, l.mark, l.colour ? colourChoiceName(l.colour) : '', l.bar ? (l.bar === 'none' ? 'None' : `M${l.bar}`) : '', l.copies, l.where, l.note, l.status]);
   return [CSV_COLUMNS, ...rows].map((r) => r.map(csvCell).join(',')).join('\n') + '\n';
 }
 export function parseCsv(text) {
@@ -440,7 +449,7 @@ export function readCsv(text) {
     }
     const unit = /^(in|inch|")$/i.test(o.length_unit) ? 'in' : /^mm$/i.test(o.length_unit) ? 'mm' : null;
     const length = o.length ? parseLength(o.length, thread, unit) : null;
-    const x = readLabel({ id: o.id, kind: o.kind, thread, length, head: o.head, drive: o.drive, driveSize: o.drive_size, type: o.type, material: o.material, finish: o.finish, size: o.size || '9', mark: o.mark || 'auto', colour: o.colour, bar: o.thread_bar ?? o.bar, copies: o.copies, where: o.where, note: o.note, status: o.status }, taken);
+    const x = readLabel({ id: o.id, kind: o.kind, thread, length, head: o.head, drive: o.drive, driveSize: o.drive_size, threadForm: o.thread_form, type: o.type, material: o.material, finish: o.finish, size: o.size || '9', mark: o.mark || 'auto', colour: o.colour, bar: o.thread_bar ?? o.bar, copies: o.copies, where: o.where, note: o.note, status: o.status }, taken);
     if (x.why.length) held.push({ row: i + 2, why: x.why });
     return x.label;
   });
@@ -460,7 +469,7 @@ export function setOnLabels(labels, ids, key, value) {
 // Key order doesn't matter: a label read from a file and the same label made here compare equal
 const canon = (v) => (Array.isArray(v) ? v.map(canon) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v);
 export const same = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
-const FIELDS = ['kind', 'thread', 'length', 'head', 'drive', 'driveSize', 'type', 'material', 'finish', 'size', 'mark', 'colour', 'bar', 'copies', 'where', 'note', 'status'];
+const FIELDS = ['kind', 'thread', 'length', 'head', 'drive', 'driveSize', 'threadForm', 'type', 'material', 'finish', 'size', 'mark', 'colour', 'bar', 'copies', 'where', 'note', 'status'];
 const byId = (arr, k = 'id') => new Map((arr || []).map((x) => [x[k], x]));
 
 export function diffDocs(base, cur) {
@@ -471,7 +480,8 @@ export function diffDocs(base, cur) {
   const settings = !same(base?.sizes, cur?.sizes) || !same(base?.tests, cur?.tests);
   return { added, removed, changed, printed, settings, total: added + removed + changed + (settings ? 1 : 0) };
 }
-const strip = (l) => { const { changed, ...rest } = l; return rest; };
+// A field a label was saved without reads as its default, so a new field (Thread form, BN-R107) isn't a change
+const strip = (l) => { const { changed, ...rest } = { ...BLANK, ...l }; return rest; };
 const n = (k, one, many = one + 's') => `${k} ${k === 1 ? one : many}`;
 export function commitMessage(base, cur) {
   const d = diffDocs(base, cur), parts = [];
@@ -494,8 +504,9 @@ export function mergeDocs(base, local, remote) {
     if (l && r) {
       const m = { ...r };
       for (const f of FIELDS) {
-        const lc = !b || !same(b[f], l[f]), rc = !b || !same(b[f], r[f]);
-        if (same(l[f], r[f])) continue;
+        const v = (x) => x?.[f] ?? null; // a label from before a field existed reads as its default
+        const lc = !b || !same(v(b), v(l)), rc = !b || !same(v(b), v(r));
+        if (same(v(l), v(r))) continue;
         if (lc && !rc) m[f] = structuredClone(l[f]);
         else if (lc && rc) { conflicts.push({ id, field: f, local: l[f], remote: r[f], label: labelName(l) }); m[f] = structuredClone(r[f]); }
       }

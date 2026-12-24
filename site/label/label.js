@@ -72,7 +72,9 @@ export function lines(b) {
   const kindType = TYPE[b.kind]?.[b.type] || '';
   const how = b.kind === 'screw' || b.kind === 'bolt' ? [HEAD[b.head], drive] : [kindType, drive];
   const what = [MATERIAL[b.material], FINISH[b.finish]].filter(Boolean).join(' ');
-  return { size, detail: how.filter(Boolean), material: what };
+  // Thread form goes last in the head-and-drive group; Machine prints nothing (BN-R107)
+  const form = b.kind === 'screw' && b.threadForm === 'plastic' ? 'Plastic' : '';
+  return { size, detail: how.filter(Boolean), drive, form, material: what };
 }
 
 // Layout by finished height (BN-R30): under 8 one line, under 11 two lines, else three.
@@ -92,15 +94,17 @@ function stack(kind, H) {
 
 const width = (font, text, cap) => font.getAdvanceWidth(text, cap / CAP, { kerning: true });
 
-// Fit one line: shrink to the minimum, then drop trailing groups (detail only).
-function fitLine(font, groups, cap, min, room, sep) {
-  let g = [...groups];
+// Fit one line: shrink to the minimum, then drop groups (detail only). drops: the groups that may go,
+// first to drop first (BN-R35: material, then drive size). Without it, trailing groups go and the first stays.
+function fitLine(font, groups, cap, min, room, sep, drops = null) {
+  const order = drops || groups.slice(1).reverse();
+  let g = [...groups], i = 0;
   while (g.length) {
     const text = g.join(sep);
     const c = Math.min(cap, cap * room / width(font, text, cap));
     if (c >= min) return { text, cap: c, dropped: groups.length - g.length };
-    if (g.length === 1) return { text, cap: c, dropped: groups.length - 1, over: true };
-    g = g.slice(0, -1);
+    if (i >= order.length || g.length === 1) return { text, cap: c, dropped: groups.length - g.length, over: true };
+    const k = g.indexOf(order[i++]); if (k >= 0) g.splice(k, 1);
   }
   return { text: '', cap, dropped: groups.length };
 }
@@ -160,9 +164,11 @@ export function layout(fonts, b, size, route, opts = {}) {
   const sBase = box.y + rows[0].base - (rows[0].cap - s.cap) / 2;
   out.push({ font: 'bold', text: s.text, cap: s.cap, base: sBase, dx: inl ? inl + DRIVE_GAP : 0 });
 
-  const detailGroups = kind === 'two' ? [...L.detail, L.material].filter(Boolean) : L.detail;
+  // Plastic stays when the detail line is cut: material goes first, then the drive (BN-R107)
+  const detailGroups = [...L.detail, L.form, kind === 'two' ? L.material : ''].filter(Boolean);
+  const drops = [kind === 'two' && L.material, L.detail.length > 1 && L.detail[L.detail.length - 1]].filter(Boolean);
   if (kind !== 'one' && detailGroups.length) {
-    const d = fitLine(fonts.regular, detailGroups, rows[1].cap, MIN_DETAIL_CAP, room, ' · ');
+    const d = fitLine(fonts.regular, detailGroups, rows[1].cap, MIN_DETAIL_CAP, room, ' · ', drops);
     if (d.dropped) notes.push({ id: 'BN-K04', text: 'Detail shortened to fit.' });
     out.push({ font: 'regular', text: d.text, cap: d.cap, base: box.y + rows[1].base });
   }

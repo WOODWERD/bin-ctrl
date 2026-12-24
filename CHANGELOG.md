@@ -2,6 +2,11 @@
 
 What changed in each version of [Bin Ctrl](https://woodwerd.github.io/bin-ctrl/), newest first. Versions are x-numbers until Bin Ctrl is released.
 
+## x0.0.5 · 2026-12-23
+- Screws have a Thread form (BN-R107): Machine, the default, or Plastic for thread-forming screws made for plastic (TXP, Plastite, PT, Delta PT). Plastic ends the head and drive on the detail line, as in Pan · T · Plastic, at 9 and 12 mm and on the D11. Machine prints nothing, so every existing label is unchanged.
+- When the detail line is short of room, the grade and finish go first, then the drive, and Plastic stays.
+- Thread form sits in the editor after Drive and in Add lengths. Paste a list and Search read txp, plastite, pt, delta pt, thread-forming and forming; plastic on its own still means Nylon. The CSV has a thread_form column after drive_size (empty or plastic, missing reads as Machine), and the template has it. It syncs and merges like any other field, and a copy synced before x0.0.5 isn't counted as a change.
+
 ## x0.0.4 · 2026-12-22
 - The drive mark is coloured by its drive (BN-R105, BN-R106), on the Liene and the PDF, in Wera's drive colours: Phillips red, Pozidriv dark grey, 6-lobe green, slotted yellow, hex blue.
 - On a white label the disc is in the drive colour and the recess is paper white. On a coloured label, from the list's rule or the label's own Colour, the disc is paper white and the recess is in the drive colour, so the mark stands out from the ground.

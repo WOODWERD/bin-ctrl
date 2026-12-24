@@ -55,7 +55,7 @@ const ROUTE_OF = { liene: 'B', pdf: 'PDF', d11: 'D11' };
 // ---------- the label, prepared and checked (cached by its fields) ----------
 const cache = new Map();
 function look(l, route = ROUTE_OF[S.set.route] || 'B') {
-  const key = route + JSON.stringify([l.kind, l.thread, l.length, l.head, l.drive, l.driveSize, l.type, l.material, l.finish, l.size, l.mark, l.colour, l.bar, l.copies, S.set.colourRule, S.set.sizeBar, doc().sizes, !!S.marks]);
+  const key = route + JSON.stringify([l.kind, l.thread, l.length, l.head, l.drive, l.driveSize, l.threadForm, l.type, l.material, l.finish, l.size, l.mark, l.colour, l.bar, l.copies, S.set.colourRule, S.set.sizeBar, doc().sizes, !!S.marks]);
   let v = cache.get(key);
   if (!v) {
     if (cache.size > 4000) cache.clear();
@@ -324,6 +324,8 @@ function listView(labels) {
 }
 
 // ---------- fast entry (BN-R10 to BN-R17) ----------
+// Thread form choices (BN-R107): the blank choice is Machine
+const FORM_OPTS = [{ key: 'plastic', name: 'Plastic (thread-forming)' }];
 function carried() { // New rows take the size, material, finish and Where of the row above, or the last added
   const from = (S.open && byId(S.open)) || [...doc().labels].sort((a, b) => (a.changed || '').localeCompare(b.changed || '')).pop();
   return from ? { size: from.size, material: from.material, finish: from.finish, where: from.where } : {};
@@ -367,13 +369,14 @@ function detailView(l) {
   const unit = select('unit', [{ key: 'mm', name: 'mm' }, { key: 'in', name: 'in' }], l.length?.unit || (l.thread?.system === 'unified' ? 'in' : 'mm'), (u) => edit(l, (x) => { if (x.length) x.length = c.parseLength(x.length.value, x.thread, u || 'mm'); }), null);
   unit.style.width = '72px'; unit.setAttribute('aria-label', 'Length unit');
   const fields = [
-    field('Kind', select('kind', c.KINDS, l.kind, (k) => edit(l, (x) => { x.kind = k || 'screw'; if (x.kind === 'bolt') { x.head = 'hex'; x.drive = null; } if (!['screw', 'bolt'].includes(x.kind)) x.head = null; if (!['screw', 'set'].includes(x.kind)) { x.drive = null; x.driveSize = ''; } if (!c.TYPES[x.kind]) x.type = null; if (['nut', 'washer'].includes(x.kind)) x.length = null; }), null)),
+    field('Kind', select('kind', c.KINDS, l.kind, (k) => edit(l, (x) => { x.kind = k || 'screw'; if (x.kind === 'bolt') { x.head = 'hex'; x.drive = null; } if (!['screw', 'bolt'].includes(x.kind)) x.head = null; if (x.kind !== 'screw') x.threadForm = null; if (!['screw', 'set'].includes(x.kind)) { x.drive = null; x.driveSize = ''; } if (!c.TYPES[x.kind]) x.type = null; if (['nut', 'washer'].includes(x.kind)) x.length = null; }), null)),
     field('Thread', thr),
     !['nut', 'washer'].includes(l.kind) && field('Length', h('span', { class: 'pair' }, len, l.length ? unit : null)),
     l.kind === 'screw' && field('Head', select('head', c.HEADS, l.head, (k) => edit(l, (x) => { x.head = k; }))),
     l.kind === 'bolt' && field('Head', h('input', { class: 'in', value: 'Hex', disabled: true })),
     ['screw', 'set'].includes(l.kind) && field('Drive', h('span', { class: 'pair' }, select('drive', c.DRIVES, l.drive, (k) => edit(l, (x) => { x.drive = k; })),
       h('input', { class: 'in m', name: 'driveSize', value: l.driveSize || '', placeholder: 'size', style: 'width:64px', ...dis, onchange: (e) => edit(l, (x) => { x.driveSize = e.target.value.trim(); }) }))),
+    l.kind === 'screw' && field('Thread form', select('threadForm', FORM_OPTS, l.threadForm, (k) => edit(l, (x) => { x.threadForm = k; }), 'Machine')),
     c.TYPES[l.kind] && field(l.kind === 'set' ? 'Point' : l.kind === 'standoff' ? 'Ends' : 'Type', select('type', c.TYPES[l.kind], l.type, (k) => edit(l, (x) => { x.type = k; }))),
     field('Material', select('material', c.MATERIALS, l.material, (k) => edit(l, (x) => { x.material = k; }))),
     field('Finish', select('finish', c.FINISHES, l.finish, (k) => edit(l, (x) => { x.finish = k; }))),
@@ -414,7 +417,7 @@ function labelsArea() {
   if (S.view === 'paste') return area(1, 'labels', 'Labels', 'Paste a list', '', 'busy', ...pasteView());
   const tools = h('div', { class: 'tools listonly' },
     !S.ro && h('button', { type: 'button', class: 'key go', onclick: addLabel }, 'Add label'),
-    !S.ro && h('button', { type: 'button', class: 'key', onclick: () => { S.view = 'lengths'; S.lengths = { fields: { kind: 'screw', thread: null, head: null, drive: null, driveSize: '', type: null, size: '9', ...carried() }, picked: new Set(), typed: '' }; render(); } }, 'Add lengths'),
+    !S.ro && h('button', { type: 'button', class: 'key', onclick: () => { S.view = 'lengths'; S.lengths = { fields: { kind: 'screw', thread: null, head: null, drive: null, driveSize: '', threadForm: null, type: null, size: '9', ...carried() }, picked: new Set(), typed: '' }; render(); } }, 'Add lengths'),
     !S.ro && h('button', { type: 'button', class: 'key', onclick: () => { S.view = 'paste'; render(); } }, 'Paste a list'),
     h('span', { class: 'sp' }),
     h('a', { class: 'key', href: 'bin-ctrl-template.csv', download: 'bin-ctrl-template.csv', title: 'A spreadsheet with the columns Bin Ctrl reads and a few example rows' }, 'Download template'),
@@ -499,10 +502,11 @@ function lengthsView() {
   const ready = F.thread?.system && all.length;
   return [h('button', { type: 'button', class: 'backl', style: 'background:none;border:0;padding:0;cursor:pointer;align-self:flex-start', onclick: () => { S.view = ''; render(); } }, '← Labels'),
     h('div', { class: 'fg' },
-      field('Kind', select('kind', c.KINDS.filter((k) => c.NEEDS_LENGTH.has(k.key)), F.kind, (k) => set((x) => { x.kind = k || 'screw'; if (x.kind === 'bolt') x.head = 'hex'; }), null)),
+      field('Kind', select('kind', c.KINDS.filter((k) => c.NEEDS_LENGTH.has(k.key)), F.kind, (k) => set((x) => { x.kind = k || 'screw'; if (x.kind === 'bolt') x.head = 'hex'; if (x.kind !== 'screw') x.threadForm = null; }), null)),
       field('Thread', h('input', { class: 'in m', name: 'thread', value: F.thread ? c.threadText(F.thread) : '', placeholder: 'M3 or #8-32', onchange: (e) => set((x) => { const r = c.parseThread(e.target.value); x.thread = r.thread || null; S.note = r.error || ''; }) })),
       F.kind === 'screw' && field('Head', select('head', c.HEADS, F.head, (k) => set((x) => { x.head = k; }))),
       ['screw', 'set'].includes(F.kind) && field('Drive', h('span', { class: 'pair' }, select('drive', c.DRIVES, F.drive, (k) => set((x) => { x.drive = k; })), h('input', { class: 'in m', value: F.driveSize || '', placeholder: 'size', style: 'width:64px', onchange: (e) => set((x) => { x.driveSize = e.target.value.trim(); }) }))),
+      F.kind === 'screw' && field('Thread form', select('threadForm', FORM_OPTS, F.threadForm, (k) => set((x) => { x.threadForm = k; }), 'Machine')),
       c.TYPES[F.kind] && field(F.kind === 'set' ? 'Point' : 'Type', select('type', c.TYPES[F.kind], F.type, (k) => set((x) => { x.type = k; }))),
       field('Material', select('material', c.MATERIALS, F.material, (k) => set((x) => { x.material = k; }))),
       field('Finish', select('finish', c.FINISHES, F.finish, (k) => set((x) => { x.finish = k; }))),
@@ -526,7 +530,7 @@ function pasteView() {
   const ready = read.filter((r) => !r.held);
   const said = (f) => [kindName(f), c.threadText(f.thread) + (f.length ? ` × ${f.length.unit === 'in' ? f.length.value + '″' : f.length.value}` : ''),
     f.drive && `${c.DRIVES.find((d) => d.key === f.drive).short}${f.driveSize ? (f.drive === 'torx' ? '' : ' ') + f.driveSize : ''}`,
-    f.type && c.nameOf(c.TYPES[f.kind] || [], f.type), f.material && c.MATERIALS.find((m) => m.key === f.material).short, f.finish && c.nameOf(c.FINISHES, f.finish), f.note && `Note: ${f.note}`].filter(Boolean).join(' · ');
+    f.threadForm && 'Plastic', f.type && c.nameOf(c.TYPES[f.kind] || [], f.type), f.material && c.MATERIALS.find((m) => m.key === f.material).short, f.finish && c.nameOf(c.FINISHES, f.finish), f.note && `Note: ${f.note}`].filter(Boolean).join(' · ');
   const ta = h('textarea', { class: 'in m', name: 'paste', placeholder: 'M3x20 socket hex A2\n#8-32 x 1/2 pan PH\nM3 nut lock', oninput: (e) => { S.paste = e.target.value; S.focus = 'paste'; render(); } });
   ta.value = S.paste;
   return [h('button', { type: 'button', class: 'backl', style: 'background:none;border:0;padding:0;cursor:pointer;align-self:flex-start', onclick: () => { S.view = ''; render(); } }, '← Labels'),

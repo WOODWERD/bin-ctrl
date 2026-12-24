@@ -23,6 +23,7 @@ export async function syncOnce({ gh, repo, local, base, sha, readOnly = false })
     if (readOnly) return { status: 'synced', record: rem.record, base: rem.record, sha: rem.sha, wrote: false };
     if (rem.sha === sha && base) {
       if (same(local, base)) return { status: 'synced', record: local, base, sha, wrote: false };
+      if (!diffDocs(base, local).total) return { status: 'synced', record: local, base: local, sha, wrote: false }; // only fields saved before they existed
       const message = commitMessage(base, local);
       const w = await gh.writeRecord(local, sha, message);
       if (w.stale) continue;

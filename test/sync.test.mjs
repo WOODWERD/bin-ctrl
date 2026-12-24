@@ -98,3 +98,13 @@ test('BN-S14 a refused token is explained in plain words', async () => {
   const off = client('me/bins', 'x', async () => { throw new TypeError('offline'); });
   assert.equal((await syncOnce({ gh: off, repo: 'me/bins', local: c.emptyDoc(), base: null, sha: null })).error.kind, 'offline');
 });
+
+test('BN-R107 a copy synced before Thread form existed is not a change, and nothing is written', async () => {
+  const f = fakeGitHub(), local = docOf(M('M3', '8'));
+  const r1 = await syncOnce({ gh: f.gh, repo: 'me/bins', local, base: null, sha: null });
+  const old = structuredClone(r1.base); for (const l of old.labels) delete l.threadForm;
+  const before = f.seen.length;
+  const r2 = await syncOnce({ gh: f.gh, repo: 'me/bins', local, base: old, sha: r1.sha });
+  assert.equal(r2.status, 'synced'); assert.equal(r2.wrote, false);
+  assert.ok(f.seen.slice(before).every((s) => s.method === 'GET'));
+});

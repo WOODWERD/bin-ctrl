@@ -361,3 +361,53 @@ mtest('BN-R106 the PDF lays the recess colour under the disc colour', async () =
     }
   } finally { proto.drawSvgPath = orig; }
 });
+
+// Thread form (BN-R107, BN-A74)
+const U = (extra = {}) => c.makeLabel({ kind: 'screw', thread: { system: 'unified', size: '#4', tpi: 20 }, length: { value: '1/2', unit: 'in' }, head: 'pan', drive: 'torx', ...extra });
+const detailOf = (l, size = '9') => prepare(fonts, { ...l, size }, sizes, 'B', set).L.text.map((t) => t.text);
+test('BN-A74 a 9 mm #4-20 × 1/2 pan T screw reads Pan · T · Plastic, and Pan · T as Machine', () => {
+  assert.deepEqual(detailOf(U({ threadForm: 'plastic' })), ['#4-20 × 1/2″', 'Pan · T · Plastic']);
+  assert.deepEqual(detailOf(U()), ['#4-20 × 1/2″', 'Pan · T']);
+  assert.deepEqual(detailOf(U({ threadForm: 'plastic', driveSize: '10' }), '12'), ['#4-20 × 1/2″', 'Pan · T10 · Plastic']);
+  assert.deepEqual(detailOf(U({ threadForm: 'plastic' }), '6'), ['#4-20 × 1/2″']); // size only
+});
+test('BN-R107 when the detail line is cut, material goes first, then the drive, and Plastic stays', () => {
+  const long = U({ threadForm: 'plastic', driveSize: '10', head: 'low-socket', material: 'stainless-a4', finish: 'black-oxide' });
+  const at = (w) => prepare(fonts, { ...long, size: '9' }, [{ key: '9', height: 9, width: w, measured: false, mark: 'auto' }], 'B', set).L.text[1].text;
+  assert.equal(at(36), 'Low socket · T10 · Plastic · A4 Black');
+  assert.equal(at(24), 'Low socket · T10 · Plastic');
+  assert.equal(at(16), 'Low socket · Plastic');
+});
+test('BN-A74 CSV and paste: plastic imports as Plastic, no column as Machine, Export writes it', () => {
+  const head = c.CSV_COLUMNS.join(',');
+  assert.ok(head.includes('drive_size,thread_form,type'));
+  const row = ',screw,unified,#4,20,1/2,in,Pan,Torx,,plastic,,,,9,auto,,,1,,,';
+  const a = c.readCsv(`${head}\n${row}\n`).labels[0];
+  assert.equal(a.threadForm, 'plastic');
+  const b = c.readCsv('kind,thread,pitch_or_tpi,length,length_unit,head,drive\nscrew,#4,20,1/2,in,Pan,Torx\n').labels[0];
+  assert.equal(b.threadForm, null);
+  const out = c.toCsv([a, b]).split('\n');
+  const col = c.CSV_COLUMNS.indexOf('thread_form');
+  assert.deepEqual([out[1].split(',')[col], out[2].split(',')[col]], ['plastic', '']);
+  const p = c.parseLine('#4-20 x 1/2 pan torx txp');
+  assert.equal(p.fields.threadForm, 'plastic'); assert.equal(p.held, false);
+  assert.equal(c.parseLine('M3x10 nylon pan PH').fields.threadForm, null); // plastic stays Nylon's word
+  assert.equal(c.parseLine('M3x10 nylon pan PH').fields.material, 'nylon');
+});
+test('BN-R107 Thread form is searchable, in the data file, and merges by field', () => {
+  const l = U({ threadForm: 'plastic' });
+  for (const w of ['txp', 'plastite', 'pt', 'delta pt', 'thread forming', 'forming']) assert.ok(c.matches(l, w), w);
+  assert.ok(!c.matches(l, 'plastic')); // plastic finds Nylon, not Thread form
+  const doc = { ...c.emptyDoc(), labels: [l] };
+  assert.equal(c.readData(c.writeData(doc)).doc.labels[0].threadForm, 'plastic');
+  assert.equal(c.readData(JSON.stringify({ format: 'bin-ctrl', version: 1, labels: [{ ...l, threadForm: undefined }] })).doc.labels[0].threadForm, null);
+  // base without the field, local Machine: no change; remote set Plastic: it merges in
+  const base = { ...doc, labels: [Object.fromEntries(Object.entries(l).filter(([k]) => k !== 'threadForm'))] };
+  const local = { ...doc, labels: [{ ...l, threadForm: null }] };
+  assert.equal(c.diffDocs(base, local).total, 0);
+  const remote = { ...doc, labels: [{ ...l, threadForm: 'plastic' }] };
+  const m = c.mergeDocs(base, local, remote);
+  assert.equal(m.conflicts.length, 0); assert.equal(m.doc.labels[0].threadForm, 'plastic');
+  const local2 = { ...doc, labels: [{ ...l, threadForm: 'plastic', note: 'x' }] }, base2 = { ...doc, labels: [{ ...l, threadForm: null }] };
+  assert.equal(c.mergeDocs(base2, local2, base2).doc.labels[0].threadForm, 'plastic');
+});
