@@ -486,6 +486,9 @@ function labelsArea() {
     swatches(BAR_OPTS(), shared('bar').on, (k) => bulk('bar', k, k === 'none' ? 'no thread bar' : k ? `a ${(BAR_OPTS().find((o) => o[0] === k) || [])[1]} bar` : 'Auto thread bar'), 'Thread bar for the selected labels', { compact: true, mixed: shared('bar').mixed }));
   const selbar = sel.length > 0 && h('div', { class: 'selbar listonly' }, h('b', {}, `${sel.length} selected`), setHeight, setColour, setBar,
     h('button', { type: 'button', class: 'key go', onclick: () => { S.printIds = new Set(sel); render(); $('print')?.scrollIntoView({ behavior: 'smooth' }); } }, 'Print selected'),
+    // BN-R04: mark a set printed (or new) in one step; only the button that changes something shows
+    !S.ro && sel.some((id) => byId(id).status !== 'printed') && h('button', { type: 'button', class: 'key', onclick: () => change(() => { c.setOnLabels(doc().labels, new Set(sel), 'status', 'printed'); }, `Marked ${nOf(sel.length, 'label')} printed`) }, 'Mark printed'),
+    !S.ro && sel.some((id) => byId(id).status === 'printed') && h('button', { type: 'button', class: 'key', onclick: () => change(() => { c.setOnLabels(doc().labels, new Set(sel), 'status', 'new'); }, `Marked ${nOf(sel.length, 'label')} new`) }, 'Mark new'),
     !S.ro && h('button', { type: 'button', class: 'key', onclick: () => changeDialog(sel) }, 'Change'),
     !S.ro && h('button', { type: 'button', class: 'key', onclick: () => change(() => { const t = taken(); for (const id of sel) { const l = c.duplicate(byId(id), t); t.add(l.id); doc().labels.push(l); } }, `Duplicated ${nOf(sel.length, 'label')}`) }, 'Duplicate'),
     !S.ro && h('button', { type: 'button', class: 'key', onclick: () => change(() => { doc().labels = doc().labels.filter((l) => { if (!S.sel.has(l.id)) return true; if (tracked(l)) { l.nolabel = true; touch(l); return true; } return false; }); if (S.sel.has(S.open)) S.open = null; S.sel.clear(); }, `Deleted ${nOf(sel.length, 'label')}`) }, 'Delete'),

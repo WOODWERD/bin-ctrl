@@ -478,7 +478,7 @@ export function readCsv(text) {
 }
 
 // One field set on many labels at once (Height, Colour, Thread bar in the selection bar). Returns how many changed.
-export const BULK_FIELDS = ['size', 'colour', 'bar'];
+export const BULK_FIELDS = ['size', 'colour', 'bar', 'status'];
 export function setOnLabels(labels, ids, key, value) {
   if (!BULK_FIELDS.includes(key)) throw new Error(`Not a bulk field: ${key}`);
   let n = 0;

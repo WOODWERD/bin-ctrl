@@ -2,6 +2,9 @@
 
 What changed in each version of [Bin Ctrl](https://woodwerd.github.io/bin-ctrl/), newest first. Versions are x-numbers until Bin Ctrl is released.
 
+## x0.0.7 · 2026-12-24
+- The selection bar has Mark printed and Mark new, so labels you printed before Bin Ctrl can be marked Printed in one step: Select all, then Mark printed. From then on, New means still to print. Only the button that changes something shows, and Undo takes it back.
+
 ## x0.0.6 · 2026-12-24
 - Inventory, a second view beside Labels, keeps the hardware record (hardware record x0.0.6, Gate B approved by Drew). Each part is Plenty, Few or Need to order, or not tracked. There are no counts. One tap sets a level, and a new Inventory light in the top bar says how many need ordering.
 - Every label is now a part, with its label inside it. A part can also have no bin label: Add part and Paste a list make them, and Give it a label sends one to Labels.

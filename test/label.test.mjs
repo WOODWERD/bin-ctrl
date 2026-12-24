@@ -204,6 +204,8 @@ test('BN-R103 overrides survive the data file and a bulk change sets every selec
   assert.equal(c.setOnLabels(ls, ids, 'colour', 'hex'), 1);
   assert.equal(c.setOnLabels(ls, ids, 'bar', 'none'), 2);
   assert.equal(c.setOnLabels(ls, ids, 'size', '12'), 2);
+  assert.equal(c.setOnLabels(ls, ids, 'status', 'printed'), 2, 'Mark printed sets every selected label');
+  assert.equal(c.setOnLabels(ls, ids, 'status', 'printed'), 0, 'already printed counts as no change');
   assert.deepEqual(ls.map((l) => [l.colour, l.bar, l.size]), [['hex', 'none', '12'], ['hex', 'none', '12'], [null, null, '9']]);
   assert.throws(() => c.setOnLabels(ls, ids, 'note', 'x'));
   const doc = { ...c.emptyDoc?.() , labels: ls };
