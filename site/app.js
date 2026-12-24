@@ -4,7 +4,7 @@
 import * as c from './core.js';
 import * as inv from './inventory.js';
 import { loadDoc, saveDoc, loadSettings, saveSettings, loadSync, saveSync, loadConn, saveConn, loadUses, saveUses, loadProposals, saveProposals } from './store.js';
-import { client, repoError } from './github.js';
+import { client, repoError, recordStore, moveParts } from './github.js';
 import { syncOnce, syncUses, waiting as waitingDoc } from './sync.js';
 import { loadFonts } from './label/fonts.js';
 import { prepare, labelFile } from './label/render.js';
@@ -56,6 +56,9 @@ const invView = () => S.set.view === 'inv';
 const waiting = (base, d) => waitingDoc(base, d) + inv.pendingUses(S.uses);
 if (S.gh) S.syncState = 'busy';
 S.ro = !!S.sync?.readOnly;
+// BN-R145: each repo has its own token rights. S.ro: the labels repo is look-only; S.roP: the parts. One repo: the same.
+S.roP = S.gh?.parts ? !!S.sync?.readOnlyParts : S.ro;
+const roAny = () => S.ro || S.roP, roAll = () => S.ro && S.roP;
 const doc = () => S.doc;
 const byId = (id) => doc().labels.find((l) => l.id === id);
 const labelled = () => doc().labels.filter((l) => !l.nolabel); // the Labels view shows parts with a bin label (BN-R113)
@@ -100,10 +103,10 @@ function leds() {
   set('ledPrint', S.busy || S.d11.printing ? 'on-busy' : printable().length ? 'on-ok' : '', S.busy ? 'Saving' : S.d11.printing ? 'Printing' : 'Print');
   const n = S.sync && S.gh ? waiting(S.sync.base, doc()) : 0;
   const [cls, text] = !S.gh ? ['', 'Sync off'] : {
-    busy: ['on-busy', 'Syncing'], ok: ['on-ok', S.ro ? 'Synced · look only' : 'Synced'], conflict: ['on-busy', 'Sync · needs you'],
+    busy: ['on-busy', 'Syncing'], ok: ['on-ok', roAll() ? 'Synced · look only' : roAny() ? 'Synced · partly look only' : 'Synced'], conflict: ['on-busy', 'Sync · needs you'],
     offline: ['on-busy', `Offline · ${n} waiting`], error: ['on-fault', n ? `Sync · ${n} waiting` : 'Sync · needs you'], off: ['', 'Sync off'],
   }[S.syncState] || ['', 'Sync off'];
-  set('ledSync', cls, text, S.gh ? `GitHub: ${S.gh.repo}` : 'Not connected to GitHub');
+  set('ledSync', cls, text, S.gh ? `GitHub: ${S.gh.repo}${S.gh.parts ? ` and ${S.gh.parts.repo}` : ''}${S.syncErr?.side ? ` · ${S.syncErr.side === 'parts' ? 'Parts' : 'Labels'} needs attention` : ''}` : 'Not connected to GitHub');
   const w = waitingProps().length, o = inv.counts(doc().labels).order, on = inv.started(doc().labels, S.uses) || S.set.invStarted;
   set('ledInv', w || o ? 'on-busy' : on ? 'on-ok' : '', w ? `Inventory · ${w} waiting` : o ? `Inventory · ${o} to order` : 'Inventory', w ? 'Changes from the hardware skill are waiting to review' : 'What you have, and what to order');
 }
@@ -117,8 +120,9 @@ function offerUndo(text, before) {
 function clearUndo() { S.undo = null; $('undo').hidden = true; }
 $('undoBtn').onclick = () => { if (!S.undo) return; S.doc = S.undo.before; clearUndo(); cache.clear(); commit(); render(); };
 // Every change goes through here. undo: the words for the Undo toast.
-function change(fn, undo) {
-  if (S.ro) return;
+// need: what the change writes. 'label' only labels.json, 'part' only the parts, 'both' (the default) either.
+function change(fn, undo, need = 'both') {
+  if (need === 'label' ? S.ro : need === 'part' ? S.roP : roAny()) { render(); return; }
   const before = clone(doc());
   clearUndo();
   fn();
@@ -127,61 +131,82 @@ function change(fn, undo) {
 }
 const touch = (l) => { l.changed = c.now(); };
 // A part Inventory tracks keeps its place when its label is deleted
-const tracked = (l) => !!l.stock || S.uses.some((u) => u.part === l.id);
+const tracked = (l) => !l.orphan && (!!l.stock || S.uses.some((u) => u.part === l.id));
 
-// ---------- GitHub (BN-R80 to BN-R93), Tool Ctrl's flow ----------
-let syncTimer = 0, syncing = false, again = false;
-function later(ms = 4000) { if (!S.gh || S.ro || S.conflict || S.choice) return; clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, ms); }
+// ---------- GitHub (BN-R80 to BN-R93), Tool Ctrl's flow; two repos (BN-R140 to BN-R149) ----------
+// S.gh: { repo, token } is the labels repo, as before; S.gh.parts: { repo, token } once a parts repo is connected.
+let syncTimer = 0, syncing = false, again = false, storeKey = '', storeObj = null;
+function store() {
+  const P = S.gh.parts, k = JSON.stringify([S.gh.repo, S.gh.token, P?.repo, P?.token, S.ro, S.roP]);
+  if (k !== storeKey) {
+    storeKey = k;
+    storeObj = recordStore({ labelsGh: client(S.gh.repo, S.gh.token), partsGh: P ? client(P.repo, P.token) : null, labelsRepo: S.gh.repo, partsRepo: P?.repo || null, ro: { labels: S.ro, parts: S.roP } });
+  }
+  return storeObj;
+}
+// Which connection an error belongs to, so its card says so (BN-R144)
+const sideOf = (err) => (S.gh?.parts && err?.text?.includes(S.gh.parts.repo) ? 'parts' : 'labels');
+function later(ms = 4000) { if (!S.gh || roAll() || S.conflict || S.choice || S.move?.busy) return; clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, ms); }
 async function syncNow() {
-  if (!S.gh || S.conflict || S.choice) return;
+  if (!S.gh || S.conflict || S.choice || S.move?.busy) return;
   if (syncing) { again = true; return; }
   if (!navigator.onLine) { S.syncState = 'offline'; leds(); render(); return; }
   syncing = true; S.syncState = 'busy'; leds();
-  const snap = clone(doc());
-  const res = await syncOnce({ gh: client(S.gh.repo, S.gh.token), repo: S.gh.repo, local: snap, base: S.sync?.base || null, sha: S.sync?.sha || null, readOnly: S.ro });
-  if (res.status === 'synced') await syncSide();
+  const snap = clone(doc()), st = store();
+  const res = await syncOnce({ gh: st, repo: S.gh.repo, local: snap, base: S.sync?.base || null, sha: S.sync?.sha || null, readOnly: roAll() });
+  if (res.status === 'synced') { const L = st.last || {}; S.sync = { ...S.sync, pIn: L.pIn, needsMove: !!L.needsMove, stray: !!L.stray }; await syncSide(); }
   syncing = false;
   applySync(res, snap);
   if (again) { again = false; later(500); }
 }
-// The uses log and the skill's proposals ride along with each sync (BN-R118, BN-R131)
+// The uses log and the skill's proposals ride along with each sync, from wherever the parts are (BN-R118, BN-R131, BN-R141)
 async function syncSide() {
-  const api = client(S.gh.repo, S.gh.token);
-  const u = await syncUses({ gh: api, local: S.uses, readOnly: S.ro });
+  const api = store().partsClient();
+  const u = await syncUses({ gh: api, local: S.uses, readOnly: S.roP });
   if (u.status === 'synced') { const sent = new Set(u.uses.filter((x) => !x.pending).map((x) => x.id)); S.uses = inv.mergeUses(S.uses.map((x) => (sent.has(x.id) ? { ...x, pending: false } : x)), u.uses.filter((x) => !x.pending)); saveUses(S.uses); }
   const pr = await api.readProposals();
   if (!pr.error) { S.props = pr.proposals; saveProposals(S.props); }
 }
 function applySync(res, snap) {
-  if (res.status === 'error') { S.syncState = res.error.kind === 'offline' ? 'offline' : 'error'; S.syncErr = res.error; leds(); render(); return; }
+  if (res.status === 'error') { S.syncState = res.error.kind === 'offline' ? 'offline' : 'error'; S.syncErr = { ...res.error, side: sideOf(res.error) }; leds(); render(); return; }
   if (res.status === 'conflict') { S.conflict = res; S.syncState = 'conflict'; leds(); render(); return; }
   let next = res.record;
-  if (snap && !c.same(snap, doc()) && !S.ro) next = c.mergeDocs(snap, doc(), res.record).doc; // edits made while it ran stay
+  if (snap && !c.same(snap, doc()) && !roAll()) next = c.mergeDocs(snap, doc(), res.record).doc; // edits made while it ran stay
   if (!c.same(next, doc())) { S.doc = next; cache.clear(); saveDoc(doc()); }
   S.sync = { ...S.sync, base: res.base, sha: res.sha, lastSync: new Date().toISOString(), lastMsg: res.message || S.sync?.lastMsg || '' };
   S.syncState = 'ok'; S.syncErr = null;
   saveSync(S.sync);
   leds(); render();
 }
-async function connect(repo, token) {
+// side: 'labels' (the first repo, which holds both until a parts repo is connected) or 'parts'
+async function connect(repo, token, side = 'labels') {
   repo = repo.trim(); token = token.trim();
-  S.ghNote = repoError(repo) || (!token ? 'Paste the token from GitHub.' : '');
-  if (S.ghNote) { render(); return; }
-  S.connecting = true; render();
+  if (side === 'parts' && !token) token = S.gh?.token || ''; // one token may cover both repos (BN-R144)
+  S.ghNote = repoError(repo) || (!token ? 'Paste the token from GitHub.' : side === 'parts' && repo === S.gh?.repo ? 'That\'s the labels repo. Choose another repo for the parts, or leave both in one.' : '');
+  if (S.ghNote) { S.ghSide = side; render(); return; }
+  S.connecting = side; S.ghSide = side; render();
   const api = client(repo, token);
   const chk = await api.check();
   const stop = (msg) => { S.connecting = false; S.ghNote = msg; render(); };
   if (chk.error) return stop(chk.error.text);
-  const ro = !chk.canWrite; // BN-R89: a read-only token makes this device look-only
+  const ro = !chk.canWrite; // BN-R89, BN-R145: a read-only token makes that side look-only
+  if (side === 'parts') {
+    S.gh = { ...S.gh, parts: { repo, token } }; saveConn(S.gh); S.roP = ro;
+    S.sync = { ...S.sync, privateParts: chk.private, readOnlyParts: ro, sha: null }; S.syncErr = null; S.connecting = false; S.ghNote = '';
+    saveSync(S.sync);
+    return syncNow();
+  }
   if (S.gh && S.gh.repo === repo && S.sync?.base) { // a new token for the same repo carries on
-    S.gh = { repo, token }; saveConn(S.gh); S.ro = ro;
+    S.gh = { ...S.gh, repo, token }; saveConn(S.gh); S.ro = ro; if (!S.gh.parts) S.roP = ro;
     S.sync = { ...S.sync, private: chk.private, readOnly: ro }; S.syncErr = null; S.connecting = false; S.ghNote = '';
     return syncNow();
   }
-  const rem = await api.readRecord();
-  if (rem.error) return stop(rem.error.text);
-  if (rem.missing && ro) return stop(`There are no labels in ${repo} yet, and this token can only read. Connect a device with a write token first.`);
-  S.gh = { repo, token }; saveConn(S.gh); S.ro = ro;
+  S.gh = { repo, token }; S.ro = ro; S.roP = ro;
+  const st = store();
+  const rem = await st.readRecord({ local: doc() });
+  if (rem.error) { S.gh = null; return stop(rem.error.text); }
+  if (rem.missing && ro) { S.gh = null; return stop(`There are no labels in ${repo} yet, and this token can only read. Connect a device with a write token first.`); }
+  saveConn(S.gh);
   S.sync = { private: chk.private, base: null, sha: null, readOnly: ro }; S.connecting = false; S.ghNote = '';
   if (rem.missing) return syncNow();
   // BN-R85: both have labels, so ask which to keep
@@ -189,10 +214,27 @@ async function connect(repo, token) {
   applySync({ status: 'synced', record: rem.record, base: rem.record, sha: rem.sha }, null);
 }
 async function d11Connect(any, viaSerial = false) { const D = S.d11; D.error = ''; const r = await d11.connect({ any, viaSerial }); D.detail = r.detail || ''; if (r.error) D.error = r.error === 'cancelled' ? '' : r.text; else { D.client = r.client; D.info = r.info; } render(); }
-function disconnect() {
+function disconnect(side = 'labels') {
   clearTimeout(syncTimer);
-  S.gh = null; S.sync = null; S.syncState = 'off'; S.syncErr = null; S.conflict = null; S.choice = null; S.ro = false; S.props = []; saveProposals(null);
+  if (side === 'parts' && S.gh?.parts) { // the parts go back to living with the labels (BN-R143)
+    const { parts, ...rest } = S.gh; S.gh = rest; saveConn(S.gh); S.roP = S.ro;
+    S.sync = { ...S.sync, sha: null, privateParts: undefined, readOnlyParts: undefined, needsMove: false, stray: false }; S.move = null; S.syncErr = null; saveSync(S.sync);
+    syncNow(); return;
+  }
+  S.gh = null; S.sync = null; S.syncState = 'off'; S.syncErr = null; S.conflict = null; S.choice = null; S.ro = false; S.roP = false; S.props = []; S.move = null; saveProposals(null);
   saveConn(null); saveSync(null); leds(); render();
+}
+// BN-R146: move the parts, their history and the proposals to the parts repo, with Drew's yes
+async function moveNow(keep = null) {
+  if (!S.gh?.parts || roAny()) return;
+  S.move = { busy: true }; render();
+  if (waiting(S.sync?.base, doc())) { S.move = null; await syncNow(); if (waiting(S.sync?.base, doc())) { S.move = { err: 'Some changes haven\'t reached GitHub yet. Sync, then move.' }; render(); return; } S.move = { busy: true }; render(); }
+  const r = await moveParts({ labelsGh: client(S.gh.repo, S.gh.token), partsGh: client(S.gh.parts.repo, S.gh.parts.token), labelsRepo: S.gh.repo, partsRepo: S.gh.parts.repo, keep });
+  if (r.status === 'both') { S.move = { both: r }; render(); return; }
+  if (r.status === 'error') { S.move = { err: r.error.text }; render(); return; }
+  S.move = { done: `Moved ${nOf(r.parts, 'part')}${r.uses ? `, ${nOf(r.uses, 'history row')}` : ''}${r.proposals ? ` and ${nOf(r.proposals, 'proposal')}` : ''} to ${S.gh.parts.repo}. The labels stay in ${S.gh.repo}.` };
+  S.sync = { ...S.sync, sha: null, needsMove: false, stray: false }; saveSync(S.sync);
+  storeKey = ''; await syncNow();
 }
 addEventListener('online', () => { if (S.gh) syncNow(); });
 addEventListener('offline', () => { if (S.gh) { S.syncState = 'offline'; leds(); render(); } });
@@ -361,7 +403,7 @@ function addLabel() {
 }
 function dupOpen(next) {
   const o = S.open && byId(S.open);
-  if (!o || S.ro) return;
+  if (!o || roAny()) return;
   let l, end = false;
   change(() => {
     const over = {};
@@ -381,10 +423,11 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---------- the open label (BN-S03) ----------
-function edit(l, fn) { change(() => { fn(l); touch(l); }); }
+function edit(l, fn, need) { change(() => { fn(l); touch(l); }, undefined, need); }
 function detailView(l) {
-  const v = look(l), lines = lineText(l), ro = S.ro;
-  const dis = ro ? { disabled: true } : {};
+  if (l.orphan) return orphanView(l);
+  const v = look(l), lines = lineText(l), ro = roAny();
+  const dis = ro ? { disabled: true } : {}, ldis = S.ro ? { disabled: true } : {}; // part fields need both repos; label fields only the labels repo
   const sz = doc().sizes.find((s) => s.key === l.size) || doc().sizes[0];
   const thr = h('input', { class: 'in m', name: 'thread', value: l.thread ? (l.thread.system ? c.threadText(l.thread).replace(' × ', 'x') : l.thread.raw) : '', placeholder: 'M3 or #8-32', autocomplete: 'off', spellcheck: 'false', ...dis,
     onchange: (e) => edit(l, (x) => { const r = c.parseThread(e.target.value); x.thread = r.error ? { system: null, raw: r.raw } : r.thread; if (x.length && x.thread?.system) x.length = c.parseLength(x.length.value, x.thread, x.length.unit); }) });
@@ -404,11 +447,11 @@ function detailView(l) {
     c.TYPES[l.kind] && field(l.kind === 'set' ? 'Point' : l.kind === 'standoff' ? 'Ends' : 'Type', select('type', c.TYPES[l.kind], l.type, (k) => edit(l, (x) => { x.type = k; }))),
     field('Material', select('material', c.MATERIALS, l.material, (k) => edit(l, (x) => { x.material = k; }))),
     field('Finish', select('finish', c.FINISHES, l.finish, (k) => edit(l, (x) => { x.finish = k; }))),
-    field('Label height, mm', seg(doc().sizes.map((s) => [s.key, String(s.height)]), l.size, (k) => edit(l, (x) => { x.size = k; }), 'Label height')),
-    field('Copies', h('input', { class: 'in m', name: 'copies', type: 'number', min: '1', max: '999', value: String(l.copies), ...dis, onchange: (e) => edit(l, (x) => { x.copies = Math.max(1, parseInt(e.target.value, 10) || 1); }) })),
+    field('Label height, mm', seg(doc().sizes.map((s) => [s.key, String(s.height)]), l.size, (k) => edit(l, (x) => { x.size = k; }, 'label'), 'Label height')),
+    field('Copies', h('input', { class: 'in m', name: 'copies', type: 'number', min: '1', max: '999', value: String(l.copies), ...ldis, onchange: (e) => edit(l, (x) => { x.copies = Math.max(1, parseInt(e.target.value, 10) || 1); }, 'label') })),
     field('Where', h('input', { class: 'in', name: 'where', value: l.where, list: 'wheres', autocomplete: 'off', ...dis, onchange: (e) => edit(l, (x) => { x.where = e.target.value.trim(); }) }), 'w2'),
-    !ro && field('Colour', swatches(COLOUR_OPTS(), l.colour || null, (k) => edit(l, (x) => { x.colour = k; }), 'Colour', { autoHex: groundFor(l, S.set.colourRule)?.hex || '#FFFFFF' }), 'w3'),
-    !ro && field('Thread bar', swatches(BAR_OPTS(), l.bar || null, (k) => edit(l, (x) => { x.bar = k; }), 'Thread bar', { autoHex: S.set.sizeBar !== false ? barFor(l)?.hex || null : null }), 'w3'),
+    !S.ro && field('Colour', swatches(COLOUR_OPTS(), l.colour || null, (k) => edit(l, (x) => { x.colour = k; }, 'label'), 'Colour', { autoHex: groundFor(l, S.set.colourRule)?.hex || '#FFFFFF' }), 'w3'),
+    !S.ro && field('Thread bar', swatches(BAR_OPTS(), l.bar || null, (k) => edit(l, (x) => { x.bar = k; }, 'label'), 'Thread bar', { autoHex: S.set.sizeBar !== false ? barFor(l)?.hex || null : null }), 'w3'),
     field('Note', h('input', { class: 'in', name: 'note', value: l.note, placeholder: 'Only in Bin Ctrl, never printed', ...dis, onchange: (e) => edit(l, (x) => { x.note = e.target.value; }) }), 'w3'),
   ];
   const col = v.p.colour, bar = v.p.bar;
@@ -429,9 +472,24 @@ function detailView(l) {
     !ro && h('div', { class: 'row' },
       h('button', { type: 'button', class: 'key', onclick: () => dupOpen(false) }, 'Duplicate'),
       h('button', { type: 'button', class: 'key', onclick: () => dupOpen(true), disabled: !l.length }, 'Next length'),
-      h('button', { type: 'button', class: 'key', onclick: () => edit(l, (x) => { x.status = x.status === 'printed' ? 'new' : 'printed'; }) }, l.status === 'printed' ? 'Mark new' : 'Mark printed'),
+      h('button', { type: 'button', class: 'key', onclick: () => edit(l, (x) => { x.status = x.status === 'printed' ? 'new' : 'printed'; }, 'label') }, l.status === 'printed' ? 'Mark new' : 'Mark printed'),
       h('span', { class: 'sp' }),
       h('button', { type: 'button', class: 'key stop', onclick: () => { const name = lines[0] || 'label'; const keep = tracked(l); change(() => { if (keep) { l.nolabel = true; touch(l); } else doc().labels.splice(doc().labels.indexOf(l), 1); S.sel.delete(l.id); }, keep ? `Removed the label for ${name}. The part stays in Inventory.` : `Deleted ${name}`); openLabel(null); } }, 'Delete')));
+}
+
+// BN-R148, BN-K23: a label whose part is gone from the parts record. Delete it, or point it at a part that has no label.
+function orphanView(l) {
+  const free = c.sortLabels(doc().labels.filter((x) => x.nolabel && !x.orphan), 'size');
+  const pick = h('select', { class: 'in', name: 'part', disabled: S.ro }, h('option', { value: '' }, free.length ? 'Choose a part' : 'No part without a label'), free.map((x) => h('option', { value: x.id }, `${inv.partName(x)} · ${inv.partWhat(x)}${x.where ? ` · ${x.where}` : ''}`)));
+  return h('div', { class: 'panel detailcol' },
+    h('button', { type: 'button', class: 'backl phone-only', style: 'background:none;border:0;padding:0;cursor:pointer;text-align:left', onclick: () => openLabel(null) }, '← Labels'),
+    h('div', { class: 'sub' }, h('h3', {}, 'A label with no part'), h('span', { class: 'small' }, `${l.size} mm · ${nOf(l.copies, 'copy', 'copies')} · ${l.status === 'printed' ? 'Printed' : 'New'}`)),
+    health('bad', 'Held', 'This label\'s part isn\'t in the parts record anymore. Delete the label or choose a part.'),
+    !S.ro && h('div', { class: 'fg' }, field('Part', pick, 'w3')),
+    !S.ro && h('div', { class: 'row' },
+      h('button', { type: 'button', class: 'key go', onclick: () => { const p = byId(pick.value); if (!p) return; change(() => { for (const k of c.LABEL_KEYS) p[k] = structuredClone(l[k]); p.nolabel = false; touch(p); doc().labels.splice(doc().labels.indexOf(l), 1); }, `The label now belongs to ${inv.partName(p)}`, 'label'); openLabel(p.id); } }, 'Use this part'),
+      h('span', { class: 'sp' }),
+      h('button', { type: 'button', class: 'key stop', onclick: () => { change(() => { doc().labels.splice(doc().labels.indexOf(l), 1); S.sel.delete(l.id); }, 'Deleted the label', 'label'); openLabel(null); } }, 'Delete')));
 }
 
 // ---------- Labels area ----------
@@ -440,12 +498,12 @@ function labelsArea() {
   if (S.view === 'lengths') return area(1, 'labels', 'Labels', 'Add lengths', `${S.lengths.picked.size} to add`, 'busy', ...lengthsView());
   if (S.view === 'paste') return area(1, 'labels', 'Labels', 'Paste a list', '', 'busy', ...pasteView());
   const tools = h('div', { class: 'tools listonly' },
-    !S.ro && h('button', { type: 'button', class: 'key go', onclick: addLabel }, 'Add label'),
-    !S.ro && h('button', { type: 'button', class: 'key', onclick: () => { S.view = 'lengths'; S.lengths = { fields: { kind: 'screw', thread: null, head: null, drive: null, driveSize: '', threadForm: null, type: null, size: '9', ...carried() }, picked: new Set(), typed: '' }; render(); } }, 'Add lengths'),
-    !S.ro && h('button', { type: 'button', class: 'key', onclick: () => { S.view = 'paste'; render(); } }, 'Paste a list'),
+    !roAny() && h('button', { type: 'button', class: 'key go', onclick: addLabel }, 'Add label'),
+    !roAny() && h('button', { type: 'button', class: 'key', onclick: () => { S.view = 'lengths'; S.lengths = { fields: { kind: 'screw', thread: null, head: null, drive: null, driveSize: '', threadForm: null, type: null, size: '9', ...carried() }, picked: new Set(), typed: '' }; render(); } }, 'Add lengths'),
+    !roAny() && h('button', { type: 'button', class: 'key', onclick: () => { S.view = 'paste'; render(); } }, 'Paste a list'),
     h('span', { class: 'sp' }),
     h('a', { class: 'key', href: 'bin-ctrl-template.csv', download: 'bin-ctrl-template.csv', title: 'A spreadsheet with the columns Bin Ctrl reads and a few example rows' }, 'Download template'),
-    !S.ro && h('button', { type: 'button', class: 'key', onclick: () => pickFile('.json,.csv,text/csv,application/json', importFile) }, 'Import'));
+    !roAny() && h('button', { type: 'button', class: 'key', onclick: () => pickFile('.json,.csv,text/csv,application/json', importFile) }, 'Import'));
   if (!all.length) {
     return area(1, 'labels', 'Labels', 'What each bin holds', 'No labels yet', 'idle',
       h('div', { class: 'empty' }, h('b', {}, 'No labels yet'),
@@ -472,7 +530,7 @@ function labelsArea() {
   const sel = [...S.sel].filter(byId);
   const allShown = shown.length > 0 && shown.every((l) => S.sel.has(l.id));
   const selAll = h('button', { type: 'button', class: 'key small', onclick: () => { if (allShown) for (const l of shown) S.sel.delete(l.id); else for (const l of shown) S.sel.add(l.id); render(); } }, allShown ? 'Select none' : `Select all ${shown.length}`);
-  const bulk = (key, k, text) => change(() => { c.setOnLabels(doc().labels, new Set(sel), key, k); }, `${nOf(sel.length, 'label')} set to ${text}`);
+  const bulk = (key, k, text) => change(() => { c.setOnLabels(doc().labels, new Set(sel), key, k); }, `${nOf(sel.length, 'label')} set to ${text}`, 'label');
   // Label height for every selected label at once; the button shows a height when they all share it
   const heights = new Set(sel.map((id) => byId(id).size));
   const setHeight = !S.ro && sel.length > 1 && h('span', { class: 'pair', title: 'Label height for the selected labels' }, h('span', { class: 'small' }, 'Height'),
@@ -487,11 +545,11 @@ function labelsArea() {
   const selbar = sel.length > 0 && h('div', { class: 'selbar listonly' }, h('b', {}, `${sel.length} selected`), setHeight, setColour, setBar,
     h('button', { type: 'button', class: 'key go', onclick: () => { S.printIds = new Set(sel); render(); $('print')?.scrollIntoView({ behavior: 'smooth' }); } }, 'Print selected'),
     // BN-R04: mark a set printed (or new) in one step; only the button that changes something shows
-    !S.ro && sel.some((id) => byId(id).status !== 'printed') && h('button', { type: 'button', class: 'key', onclick: () => change(() => { c.setOnLabels(doc().labels, new Set(sel), 'status', 'printed'); }, `Marked ${nOf(sel.length, 'label')} printed`) }, 'Mark printed'),
-    !S.ro && sel.some((id) => byId(id).status === 'printed') && h('button', { type: 'button', class: 'key', onclick: () => change(() => { c.setOnLabels(doc().labels, new Set(sel), 'status', 'new'); }, `Marked ${nOf(sel.length, 'label')} new`) }, 'Mark new'),
-    !S.ro && h('button', { type: 'button', class: 'key', onclick: () => changeDialog(sel) }, 'Change'),
-    !S.ro && h('button', { type: 'button', class: 'key', onclick: () => change(() => { const t = taken(); for (const id of sel) { const l = c.duplicate(byId(id), t); t.add(l.id); doc().labels.push(l); } }, `Duplicated ${nOf(sel.length, 'label')}`) }, 'Duplicate'),
-    !S.ro && h('button', { type: 'button', class: 'key', onclick: () => change(() => { doc().labels = doc().labels.filter((l) => { if (!S.sel.has(l.id)) return true; if (tracked(l)) { l.nolabel = true; touch(l); return true; } return false; }); if (S.sel.has(S.open)) S.open = null; S.sel.clear(); }, `Deleted ${nOf(sel.length, 'label')}`) }, 'Delete'),
+    !S.ro && sel.some((id) => byId(id).status !== 'printed') && h('button', { type: 'button', class: 'key', onclick: () => change(() => { c.setOnLabels(doc().labels, new Set(sel), 'status', 'printed'); }, `Marked ${nOf(sel.length, 'label')} printed`, 'label') }, 'Mark printed'),
+    !S.ro && sel.some((id) => byId(id).status === 'printed') && h('button', { type: 'button', class: 'key', onclick: () => change(() => { c.setOnLabels(doc().labels, new Set(sel), 'status', 'new'); }, `Marked ${nOf(sel.length, 'label')} new`, 'label') }, 'Mark new'),
+    !roAny() && h('button', { type: 'button', class: 'key', onclick: () => changeDialog(sel) }, 'Change'),
+    !roAny() && h('button', { type: 'button', class: 'key', onclick: () => change(() => { const t = taken(); for (const id of sel) { const l = c.duplicate(byId(id), t); t.add(l.id); doc().labels.push(l); } }, `Duplicated ${nOf(sel.length, 'label')}`) }, 'Duplicate'),
+    !roAny() && h('button', { type: 'button', class: 'key', onclick: () => change(() => { doc().labels = doc().labels.filter((l) => { if (!S.sel.has(l.id)) return true; if (tracked(l)) { l.nolabel = true; touch(l); return true; } return false; }); if (S.sel.has(S.open)) S.open = null; S.sel.clear(); }, `Deleted ${nOf(sel.length, 'label')}`) }, 'Delete'),
     h('span', { class: 'sp', style: 'flex:1' }),
     h('button', { type: 'button', class: 'key', onclick: () => { S.sel.clear(); render(); } }, 'Select none'));
   const open = S.open && byId(S.open);
@@ -753,7 +811,7 @@ function testView() {
             tests.push(t);
           }
           doc().tests = tests;
-        }, 'Saved test results');
+        }, 'Saved test results', 'label');
         cache.clear(); render();
       } }, 'Save results')))];
 }
@@ -762,16 +820,16 @@ function testView() {
 function githubArea(n = 3) {
   const st = !S.gh ? ['Not connected', 'idle'] : { ok: ['Synced', 'ok'], busy: ['Syncing', 'busy'], conflict: [`${S.conflict?.conflicts.length || 1} to choose`, 'warn'], offline: ['Offline', 'warn'], error: [S.syncErr?.kind === 'auth' ? 'Token refused' : "Can't sync", 'bad'], off: ['Connected', 'ok'] }[S.syncState] || ['Connected', 'ok'];
   const body = [];
-  if (!S.gh || S.syncErr?.kind === 'auth') {
+  if (!S.gh || (S.syncErr?.kind === 'auth' && S.syncErr.side !== 'parts')) {
     const auth = !!S.gh;
     body.push(h('form', { class: 'stack', onsubmit: (e) => { e.preventDefault(); connect(auth ? S.gh.repo : e.target.repo.value, e.target.token.value); } },
-      !auth && h('p', { class: 'small', style: 'margin:0' }, 'Keep your labels in a private repo of your own, to sync them between devices and keep a history of every change. Make the repo private on GitHub, then a fine-grained token for that one repo.'),
+      !auth && h('p', { class: 'small', style: 'margin:0' }, 'Keep your labels and parts in a private repo of your own, to sync them between devices and keep a history of every change. Make the repo private on GitHub, then a fine-grained token for that repo. Once connected, the parts can have a second repo of their own.'),
       !auth && h('p', { class: 'small', style: 'margin:0' }, 'New to GitHub? Follow ', h('a', { href: 'https://woodwerd.github.io/github.html', target: '_blank', rel: 'noopener noreferrer' }, 'Set up GitHub'), ', step by step.'),
       auth ? health('bad', 'GitHub refused the token', `${S.syncErr.text.replace(/^GitHub refused the token\. /, '')} ${(() => { const n = waiting(S.sync?.base, doc()); return n ? `${nOf(n, 'change')} ${n === 1 ? 'is' : 'are'} waiting on this device; nothing is lost.` : ''; })()}`)
         : h('div', { class: 'fg' }, field('Repo · owner/name', h('input', { class: 'in m', name: 'repo', autocomplete: 'off', spellcheck: 'false', placeholder: 'you/bin-ctrl-data', value: loadConn()?.repo || '' }), 'w2')),
       field('Token · Contents read and write, this repo only', h('input', { class: `in m${auth ? ' bad' : ''}`, name: 'token', type: 'password', autocomplete: 'off', spellcheck: 'false' })),
-      S.ghNote && health('bad', 'Not connected', S.ghNote),
-      h('div', { class: 'row' }, h('button', { type: 'submit', class: auth ? 'key go' : 'key go', disabled: S.connecting }, S.connecting ? 'Connecting…' : auth ? 'Save token and sync' : 'Connect'),
+      S.ghNote && S.ghSide !== 'parts' && health('bad', 'Not connected', S.ghNote),
+      h('div', { class: 'row' }, h('button', { type: 'submit', class: auth ? 'key go' : 'key go', disabled: !!S.connecting }, S.connecting && S.connecting !== 'parts' ? 'Connecting…' : auth ? 'Save token and sync' : 'Connect'),
         h('a', { class: 'key', href: 'https://github.com/settings/personal-access-tokens/new', target: '_blank', rel: 'noopener noreferrer' }, 'Make a token on GitHub ↗'),
         h('a', { class: 'key', href: 'guide.html#github' }, 'How to set it up'),
         auth && h('button', { type: 'button', class: 'key stop', onclick: disconnect }, 'Disconnect')),
@@ -786,7 +844,7 @@ function githubArea(n = 3) {
         h('button', { type: 'button', class: 'key', onclick: async () => {
           if (!confirm('Replace the labels on GitHub with this device\'s? GitHub keeps the old ones in its history.')) return;
           const ch = S.choice; S.choice = null;
-          const w = await client(S.gh.repo, S.gh.token).writeRecord(doc(), ch.sha, 'Bin Ctrl: replaced from this device');
+          const w = await store().writeRecord(doc(), ch.sha, 'Bin Ctrl: replaced from this device');
           if (w.error) { S.syncErr = w.error; S.syncState = 'error'; render(); return; }
           applySync({ status: 'synced', record: doc(), base: doc(), sha: w.sha, message: 'Bin Ctrl: replaced from this device' }, null);
         } }, 'Use this device\'s'),
@@ -805,16 +863,60 @@ function githubArea(n = 3) {
             h('button', { type: 'button', class: 'key', onclick: () => resolve(i, 'remote') }, 'Keep GitHub\'s')))))));
   }
   if (S.gh && !S.choice) {
-    const n = waiting(S.sync?.base, doc());
-    body.push(
+    const n = waiting(S.sync?.base, doc()), P = S.gh.parts, L = S.gh.repo;
+    const errL = S.syncErr && S.syncErr.side !== 'parts' && S.syncErr.kind !== 'auth', errP = S.syncErr && S.syncErr.side === 'parts';
+    const dev = (ro) => (ro ? 'Look only · the token reads' : phone() ? 'Phone' : 'Computer or iPad');
+    const syncBtn = () => h('button', { type: 'button', class: 'key', disabled: S.syncState === 'busy', onclick: syncNow }, 'Sync now');
+    // Labels: the first repo. Until a parts repo is connected it holds the parts too (BN-R143).
+    body.push(h('div', { class: 'panel' }, h('div', { class: 'sub' }, h('h3', {}, 'Labels'), h('span', { class: 'small' }, P ? 'labels.json' : 'Labels and parts, in one repo')),
       S.sync?.private === false && health('warn', 'This repo is public', 'Anyone can see your labels and where you keep them. Make it private on GitHub.'),
-      S.syncErr && S.syncErr.kind !== 'auth' && health(S.syncErr.kind === 'offline' ? 'warn' : 'bad', S.syncErr.kind === 'offline' ? 'Offline' : 'Not synced', S.syncErr.text),
-      h('dl', { class: 'read' }, rd('Repo', h('span', { class: 'mono' }, S.gh.repo)), rd('Visibility', S.sync?.private === false ? 'Public' : S.sync?.private ? 'Private' : 'Checking'),
+      errL && health(S.syncErr.kind === 'offline' ? 'warn' : 'bad', S.syncErr.kind === 'offline' ? 'Offline' : 'Not synced', S.syncErr.text),
+      h('dl', { class: 'read' }, rd('Repo', h('span', { class: 'mono' }, L)), rd('Visibility', S.sync?.private === false ? 'Public' : S.sync?.private ? 'Private' : 'Checking'),
         rd('Last sync', h('span', { class: 'mono' }, S.sync?.lastSync ? new Date(S.sync.lastSync).toLocaleString() : 'Not yet')), rd('Last commit', h('span', { class: 'mono' }, S.sync?.lastMsg || '—')),
-        rd('Waiting', h('span', { class: 'mono' }, S.ro ? 'Look only' : String(n))), rd('This device', S.ro ? 'Look only · the token reads' : phone() ? 'Phone' : 'Computer or iPad')),
-      h('div', { class: 'row' }, h('button', { type: 'button', class: 'key', disabled: S.syncState === 'busy', onclick: syncNow }, 'Sync now'), h('span', { class: 'sp' }),
-        h('button', { type: 'button', class: 'key stop', onclick: () => { if (confirm('Disconnect from GitHub on this device? The token is deleted from this device. The labels stay here and on GitHub.')) disconnect(); } }, 'Disconnect')),
-      h('p', { class: 'small', style: 'margin:0' }, 'History lives in the repo\'s commits on GitHub, one per sync.'));
+        rd('Waiting', h('span', { class: 'mono' }, roAll() ? 'Look only' : String(n))), rd('This device', dev(S.ro))),
+      h('div', { class: 'row' }, syncBtn(), h('span', { class: 'sp' }),
+        h('button', { type: 'button', class: 'key stop', onclick: () => { if (confirm(`Disconnect from GitHub on this device? ${P ? 'Both tokens are' : 'The token is'} deleted from this device. The labels${P ? ' and parts' : ''} stay here and on GitHub.`)) disconnect(); } }, 'Disconnect'))));
+    // Parts: a repo of their own, so other tools can use them (BN-R140, BN-R144)
+    if (P && !(errP && S.syncErr.kind === 'auth')) {
+      body.push(h('div', { class: 'panel' }, h('div', { class: 'sub' }, h('h3', {}, 'Parts'), h('span', { class: 'small' }, 'hardware-record.json, uses.csv, proposals')),
+        S.sync?.privateParts === false && health('warn', 'This repo is public', 'Anyone can see your parts, their stock and where you keep them. Make it private on GitHub.'),
+        errP && health(S.syncErr.kind === 'offline' ? 'warn' : 'bad', S.syncErr.kind === 'offline' ? 'Offline' : 'Not synced', S.syncErr.text),
+        h('dl', { class: 'read' }, rd('Repo', h('span', { class: 'mono' }, P.repo)), rd('Visibility', S.sync?.privateParts === false ? 'Public' : S.sync?.privateParts ? 'Private' : 'Checking'),
+          rd('Holds', S.sync?.pIn === 'labels' ? `Nothing yet · the parts are still in ${L}` : 'The parts, their history and proposals'),
+          rd('Token', P.token === S.gh.token ? 'The same as Labels' : 'Its own'), rd('This device', dev(S.roP))),
+        h('div', { class: 'row' }, syncBtn(), h('span', { class: 'sp' }),
+          h('button', { type: 'button', class: 'key stop', onclick: () => { if (confirm(`Disconnect ${P.repo} on this device? Its token is deleted here. Bin Ctrl then keeps the parts in ${L} again, as one repo. ${P.repo} keeps what it has.`)) disconnect('parts'); } }, 'Disconnect'))));
+    } else if (!roAll()) {
+      const auth = !!P;
+      body.push(h('form', { class: 'panel', onsubmit: (e) => { e.preventDefault(); connect(auth ? P.repo : e.target.prepo.value, e.target.ptoken.value, 'parts'); } },
+        h('div', { class: 'sub' }, h('h3', {}, 'Parts'), h('span', { class: 'small' }, auth ? 'Token refused' : 'Optional · a repo of their own')),
+        auth ? health('bad', 'GitHub refused the parts token', S.syncErr.text)
+          : h('p', { class: 'small', style: 'margin:0' }, `Keep the parts, their stock and history in a second private repo, apart from the labels, so other tools can use them. Until then they stay in ${L}. Bin Ctrl asks before it moves anything.`),
+        !auth && h('div', { class: 'fg' }, field('Parts repo · owner/name', h('input', { class: 'in m', name: 'prepo', autocomplete: 'off', spellcheck: 'false', placeholder: 'you/Hardware-RECORD' }), 'w2')),
+        field(auth ? 'Token · Contents read and write' : 'Token · leave empty if the labels token covers both repos', h('input', { class: `in m${auth ? ' bad' : ''}`, name: 'ptoken', type: 'password', autocomplete: 'off', spellcheck: 'false' })),
+        S.ghNote && S.ghSide === 'parts' && health('bad', 'Not connected', S.ghNote),
+        h('div', { class: 'row' }, h('button', { type: 'submit', class: 'key', disabled: !!S.connecting }, S.connecting === 'parts' ? 'Connecting…' : auth ? 'Save token and sync' : 'Connect parts repo'),
+          auth && h('button', { type: 'button', class: 'key stop', onclick: () => disconnect('parts') }, 'Disconnect'))));
+    }
+    // Moving the parts across (BN-R146)
+    const M = S.move, here = doc().labels.filter((l) => !l.orphan).length;
+    if (P && (M || S.sync?.needsMove || S.sync?.stray)) {
+      const keepBtns = M?.both && [
+        h('button', { type: 'button', class: 'key go', onclick: () => moveNow('labels') }, `Keep ${L}'s`),
+        h('button', { type: 'button', class: 'key', onclick: () => { if (confirm(`Keep the ${nOf(M.both.there, 'part')} in ${P.repo}? The parts in ${L} leave it, and stay in its history. Labels whose part isn't in ${P.repo} are held until you choose a part.`)) moveNow('parts'); } }, `Keep ${P.repo}'s`),
+        h('button', { type: 'button', class: 'key', onclick: () => { S.move = null; render(); } }, 'Not now')];
+      body.push(h('div', { class: 'panel' }, h('h3', {}, 'Move the parts'),
+        M?.busy ? h('p', { class: 'small', style: 'margin:0' }, `Moving to ${P.repo}, then checking every part arrived…`)
+        : M?.done ? health('ok', 'Moved', M.done)
+        : M?.both ? [h('p', { class: 'small', style: 'margin:0' }, `${P.repo} already has ${nOf(M.both.there, 'part')}. ${L} has ${nOf(M.both.here, 'part')}. Which should both keep?`), h('div', { class: 'row' }, keepBtns)]
+        : [M?.err && health('bad', 'Not moved', M.err),
+          h('p', { class: 'small', style: 'margin:0' }, S.sync?.stray && !S.sync?.needsMove ? `${L} still holds a copy of the parts. ${P.repo} has them now.` : `Move ${nOf(here, 'part')} and their history to ${P.repo}? The labels stay in ${L}.`),
+          h('p', { class: 'small', style: 'margin:0' }, `Bin Ctrl writes ${P.repo} first and reads it back to check every part, history row and proposal is there. Only then does it remove them from ${L}, in one commit, so the old copy stays in that repo's history.`),
+          roAny() ? health('warn', 'Look only', 'Moving needs a token that can write both repos.')
+            : h('div', { class: 'row' }, h('button', { type: 'button', class: 'key go', onclick: () => moveNow() }, S.sync?.stray && !S.sync?.needsMove ? 'Finish the move' : 'Move parts'),
+              M?.err && h('button', { type: 'button', class: 'key', onclick: () => { S.move = null; render(); } }, 'Dismiss'))]));
+    }
+    body.push(h('p', { class: 'small', style: 'margin:0' }, `History lives in the ${P ? 'repos\'' : 'repo\'s'} commits on GitHub, one per sync${P ? ' in each repo that changed' : ''}.`));
   }
   return area(n, 'github', 'GitHub', 'Your own repo, optional', st[0], st[1], ...body);
 }
@@ -840,16 +942,16 @@ function settingsArea(n = 4) {
         h('div', { class: 'panel' }, h('h3', {}, 'Label heights'),
           h('table', { class: 'ptab' }, h('tr', {}, h('th', {}, 'Label, mm'), h('th', {}, 'Shows'), h('th', {}, 'Measured')),
             doc().sizes.map((s) => h('tr', {}, h('td', { class: 'm' }, `${s.width} × ${s.height}`), h('td', {}, shows(s)), h('td', {}, s.measured ? h('span', { class: 'st ok' }, String(s.measured)) : h('span', { class: 'st' }, 'Not yet'))))),
-          field('Marks at 9 and 12 mm', seg([['auto', 'Head and drive'], ['off', 'None']], marks === 'icon' ? 'auto' : marks, (v) => change(() => { for (const s of doc().sizes) if (s.height >= 9) s.mark = v; cache.clear(); }, v === 'off' ? 'Marks off' : 'Head and drive marks'), 'Marks')),
+          field('Marks at 9 and 12 mm', seg([['auto', 'Head and drive'], ['off', 'None']], marks === 'icon' ? 'auto' : marks, (v) => change(() => { for (const s of doc().sizes) if (s.height >= 9) s.mark = v; cache.clear(); }, v === 'off' ? 'Marks off' : 'Head and drive marks', 'label'), 'Marks')),
           h('p', { class: 'small', style: 'margin:0' }, [...(Object.keys(S.marks || {}).some(isDraft) ? [draftTag(), ' Draft marks from Icon Ctrl, not yet approved. They may change before release. '] : []), 'Head and drive puts the drive (seen from above) over the side profile of the head at the left of 9 and 12 mm labels; None prints text only. A label with no mark for its part prints text only and says so.'])),
         h('div', { class: 'panel' }, h('h3', {}, 'Your data'),
           h('div', { class: 'row' },
-            !S.ro && h('button', { type: 'button', class: 'key', onclick: () => pickFile('.json,.csv,text/csv,application/json', importFile) }, 'Import'),
+            !roAny() && h('button', { type: 'button', class: 'key', onclick: () => pickFile('.json,.csv,text/csv,application/json', importFile) }, 'Import'),
             h('button', { type: 'button', class: 'key', onclick: () => download(`hardware-record-${c.today()}.json`, c.writeData(doc()), 'application/json') }, 'Export JSON'),
             h('button', { type: 'button', class: 'key', onclick: () => download(`bin-ctrl-${c.today()}.csv`, c.toCsv(c.sortLabels(doc().labels, 'size')), 'text/csv') }, 'Export CSV'),
             S.uses.length > 0 && h('button', { type: 'button', class: 'key', onclick: () => download(`uses-${c.today()}.csv`, inv.usesToCsv(S.uses), 'text/csv') }, 'Export uses log'),
             h('span', { class: 'sp' }),
-            !S.ro && h('button', { type: 'button', class: 'key stop', onclick: () => { if (!doc().labels.length || confirm(`Delete all ${nOf(doc().labels.length, 'label')} on this device? Undo brings them back until the next change.`)) change(() => { S.doc = c.emptyDoc(); S.open = null; S.sel.clear(); cache.clear(); }, 'Started fresh'); } }, 'Start fresh')),
+            !roAny() && h('button', { type: 'button', class: 'key stop', onclick: () => { if (!doc().labels.length || confirm(`Delete all ${nOf(doc().labels.length, 'label')} on this device? Undo brings them back until the next change.`)) change(() => { S.doc = c.emptyDoc(); S.open = null; S.sel.clear(); cache.clear(); }, 'Started fresh'); } }, 'Start fresh')),
           S.note && health('warn', 'Import', S.note),
           h('p', { class: 'small', style: 'margin:0' }, 'Changes save in this browser as you make them. The export holds no token.')))));
 }
@@ -865,21 +967,21 @@ function viewsBar() {
 function saveUsesNow() { saveUses(S.uses); later(); }
 // One tap sets a level by hand; every change writes one row (BN-R114)
 function setLevel(l, k) {
-  if (S.ro) return;
+  if (S.roP) return;
   const row = inv.setStock(l, k);
   if (!row) return;
   S.uses.push(row); saveUsesNow();
   commit(); render();
 }
 const stockSeg = (l, big = false) => h('span', { class: `stk${big ? ' big' : ''}`, role: 'group', 'aria-label': `Stock for ${inv.partName(l)}` },
-  (big ? [...STOCK3.slice(0, 2), ['order', 'Need to order'], [null, 'Not tracked']] : STOCK3).map(([k, t]) => h('button', { type: 'button', class: `s-${k || 'none'}`, 'aria-pressed': String((l.stock || null) === k), disabled: S.ro,
+  (big ? [...STOCK3.slice(0, 2), ['order', 'Need to order'], [null, 'Not tracked']] : STOCK3).map(([k, t]) => h('button', { type: 'button', class: `s-${k || 'none'}`, 'aria-pressed': String((l.stock || null) === k), disabled: S.roP,
     onclick: (e) => { e.stopPropagation(); setLevel(l, k); } }, t)));
 const nolabelBox = (l) => h('span', { class: 'nolab' }, h('b', {}, inv.partName(l)), h('span', {}, inv.partWhat(l)), h('i', {}, 'No label'));
 function openPart(id) { S.inv.open = id; document.body.classList.toggle('open', !!id); render(); if (phone() && id) $('inventory')?.scrollIntoView(); }
 
 function invShown() {
   const q = S.inv.q.trim(), F = S.inv.f;
-  return c.sortLabels(doc().labels, 'where').filter((l) => (!q || c.matches(l, q)) && (!F.stock || (F.stock === 'none' ? !l.stock : l.stock === F.stock))
+  return c.sortLabels(doc().labels, 'where').filter((l) => !l.orphan && (!q || c.matches(l, q)) && (!F.stock || (F.stock === 'none' ? !l.stock : l.stock === F.stock))
     && (!F.bin || (F.bin === 'in' ? !!l.where : !l.where)) && (!F.kind || l.kind === F.kind) && (!F.source || (l.source || '') === (F.source === '-' ? '' : F.source)));
 }
 function partRow(l) {
@@ -899,10 +1001,10 @@ function invList(parts) {
   return h('div', { class: 'list ilist', role: 'list' }, out);
 }
 function partDetail(l) {
-  const ro = S.ro, dis = ro ? { disabled: true } : {};
+  const ro = S.roP, dis = ro ? { disabled: true } : {};
   const sources = [...new Set(doc().labels.map((x) => x.source).filter(Boolean))];
   const hist = inv.history(S.uses, l.id);
-  const editP = (fn) => change(() => { fn(l); touch(l); });
+  const editP = (fn) => change(() => { fn(l); touch(l); }, undefined, 'part');
   return h('div', { class: 'panel detailcol' },
     h('button', { type: 'button', class: 'backl phone-only', style: 'background:none;border:0;padding:0;cursor:pointer;text-align:left', onclick: () => openPart(null) }, '← Inventory'),
     h('div', { class: 'sub' }, h('h3', {}, inv.partName(l)), h('span', { class: 'small' }, `${l.where || 'No bin'} · ${inv.partWhat(l)}`)),
@@ -921,7 +1023,7 @@ function partDetail(l) {
         : h('button', { type: 'button', class: 'key', onclick: () => { S.set.view = 'labels'; saveSettings(S.set); history.replaceState(null, '', location.pathname); openLabel(l.id); } }, 'Open its label'),
       h('span', { class: 'small' }, l.nolabel ? 'A part with no bin label prints nothing. Kind, thread, length and the rest are set on its label.' : 'Kind, thread, length and the rest are edited on the label, in Labels.'),
       h('span', { class: 'sp' }),
-      !ro && h('button', { type: 'button', class: 'key stop', onclick: () => { const name = inv.partName(l); change(() => { doc().labels.splice(doc().labels.indexOf(l), 1); }, `Deleted ${name}${l.nolabel ? '' : ' and its label'}`); openPart(null); } }, 'Delete part')),
+      !ro && h('button', { type: 'button', class: 'key stop', onclick: () => { const name = inv.partName(l); if (!l.nolabel && !confirm(`Delete ${name} and its label? Undo brings them back until the next change.`)) return; change(() => { doc().labels.splice(doc().labels.indexOf(l), 1); }, `Deleted ${name}${l.nolabel ? '' : ' and its label'}`); openPart(null); } }, 'Delete part')),
     h('div', { class: 'panel inner' }, h('h3', {}, 'History'),
       hist.length ? h('ol', { class: 'hist hrows' }, hist.map((u) => h('li', { class: u.undone ? 'undone' : '' },
         h('span', {}, String(u.date).slice(0, 10)), h('span', { class: 'lv' }, inv.useLevel(u)), h('span', { class: 'why' }, inv.useWords(u, S.uses), u.undone ? ' · undone' : ''),
@@ -948,7 +1050,7 @@ function addPartsDialog(many) {
     const stock = f.stock.value || null, source = f.source.value.trim(), partNo = f.partNo?.value.trim() || '';
     let made = [];
     change(() => { const t = taken(); made = ok.map((r) => { const l = c.makeLabel({ ...r.fields, nolabel: true, source, partNo }, t); t.add(l.id); return l; }); doc().labels.push(...made);
-      if (stock) for (const l of made) S.uses.push(inv.setStock(l, stock)); }, `Added ${nOf(made.length || ok.length, 'part')}`);
+      if (stock) for (const l of made) S.uses.push(inv.setStock(l, stock)); }, `Added ${nOf(made.length || ok.length, 'part')}`, 'part');
     if (stock) saveUsesNow();
     S.inv.err = read.length > ok.length ? `${nOf(read.length - ok.length, 'line')} not read: ${read.filter((r) => r.held).map((r) => r.t).join('; ')}` : '';
     if (made.length === 1) openPart(made[0].id); else render();
@@ -960,10 +1062,10 @@ function invStart() {
     h('div', { class: 'empty' }, h('b', {}, 'Keep track of what you have'),
       h('span', {}, 'Inventory is optional. Mark each part Plenty, Few or Need to order, and Bin Ctrl keeps a To order list for you. There are no counts. Your labels stay as they are, and nothing changes on the Labels page until you set a level.'),
       h('div', { class: 'row' },
-        !S.ro && n > 0 && h('button', { type: 'button', class: 'key go', onclick: () => { S.set.invStarted = true; saveSettings(S.set); render(); } }, `Make parts from my ${nOf(n, 'label')}`),
-        !S.ro && h('button', { type: 'button', class: n ? 'key' : 'key go', onclick: () => { S.set.invStarted = true; saveSettings(S.set); render(); } }, n ? 'Start' : 'Start empty'),
+        !S.roP && n > 0 && h('button', { type: 'button', class: 'key go', onclick: () => { S.set.invStarted = true; saveSettings(S.set); render(); } }, `Make parts from my ${nOf(n, 'label')}`),
+        !S.roP && h('button', { type: 'button', class: n ? 'key' : 'key go', onclick: () => { S.set.invStarted = true; saveSettings(S.set); render(); } }, n ? 'Start' : 'Start empty'),
         h('a', { class: 'key', href: 'bin-ctrl-template.csv', download: 'bin-ctrl-template.csv' }, 'Download the CSV template'),
-        !S.ro && h('button', { type: 'button', class: 'key', onclick: () => pickFile('.json,.csv,text/csv,application/json', importFile) }, 'Import')),
+        !roAny() && h('button', { type: 'button', class: 'key', onclick: () => pickFile('.json,.csv,text/csv,application/json', importFile) }, 'Import')),
       h('span', { class: 'small' }, n ? 'Each label is already a part, with its label inside it and its id kept. Stock starts empty, which means not tracked.' : 'The template\'s stock, source and part_no columns fill Inventory as it imports.')),
     !S.gh && health('', 'Keep it in your own private repo', 'Connect GitHub to keep the record, its history and the hardware skill\'s proposals in a private repo of yours. Without it, everything stays in this browser.', h('a', { class: 'key sm', href: '#github' }, 'Set up GitHub')));
 }
@@ -977,10 +1079,10 @@ function invArea() {
   const open = S.inv.open && byId(S.inv.open);
   return area(1, 'inventory', 'Inventory', 'What you have', n.order ? `${n.order} to order` : `${nOf(n.parts, 'part')}`, n.order ? 'warn' : 'ok',
     h('div', { class: 'tools listonly' },
-      !S.ro && h('button', { type: 'button', class: 'key go', onclick: () => addPartsDialog(false) }, 'Add part'),
-      !S.ro && h('button', { type: 'button', class: 'key', onclick: () => addPartsDialog(true) }, 'Paste a list'),
+      !S.roP && h('button', { type: 'button', class: 'key go', onclick: () => addPartsDialog(false) }, 'Add part'),
+      !S.roP && h('button', { type: 'button', class: 'key', onclick: () => addPartsDialog(true) }, 'Paste a list'),
       h('span', { class: 'sp' }),
-      !S.ro && h('button', { type: 'button', class: 'key', onclick: () => pickFile('.json,.csv,text/csv,application/json', importFile) }, 'Import')),
+      !roAny() && h('button', { type: 'button', class: 'key', onclick: () => pickFile('.json,.csv,text/csv,application/json', importFile) }, 'Import')),
     w.length > 0 && health('', `${w.length === 1 ? '1 change' : `${w.length} changes`} from the skill ${w.length === 1 ? 'is' : 'are'} waiting to review.`, w.map((p) => `${inv.sourceName(p.source)}${p.source?.kind === 'Order' ? ' arrived' : ''}`).join('. ') + '.',
       h('a', { class: 'key go sm', href: '#review' }, 'Review')),
     S.inv.err && health('warn', 'Note', S.inv.err),
@@ -1011,14 +1113,14 @@ function toOrderArea() {
       h('table', { class: 'ptab' }, h('tr', {}, ['Part', 'Part no.', 'Where', 'Since', ''].map((x) => h('th', {}, x))),
         g.parts.map((l) => h('tr', {}, h('td', {}, h('a', { href: '#inventory', onclick: (e) => { e.preventDefault(); openPart(l.id); $('inventory')?.scrollIntoView(); } }, inv.partName(l)), ' ', h('span', { class: 'soft' }, inv.partWhat(l))),
           h('td', { class: 'm' }, l.partNo || '—'), h('td', {}, l.where || 'No bin'), h('td', { class: 'm' }, inv.orderSince(S.uses, l.id) || '—'),
-          h('td', {}, !S.ro && h('button', { type: 'button', class: 'key sm', onclick: () => setLevel(l, 'plenty') }, 'Plenty again'))))))),
+          h('td', {}, !S.roP && h('button', { type: 'button', class: 'key sm', onclick: () => setLevel(l, 'plenty') }, 'Plenty again'))))))),
     h('p', { class: 'small', style: 'margin:0' }, 'Copy gives one line per part, part number first, ready to paste into an order. Bin Ctrl links to no store and buys nothing. When the order comes, the hardware skill reads the packing list and proposes Plenty, or set it here.'));
 }
 
 // Review: changes from the hardware skill (BN-R120 to BN-R131, BN-S23 to S25)
 async function writeProp(p, file, msg) {
   S.inv.busy = true; S.inv.err = ''; render();
-  const w = await client(S.gh.repo, S.gh.token).writeProposal({ ...file, path: p.path, sha: p.sha }, msg);
+  const w = await store().partsClient().writeProposal({ ...file, path: p.path, sha: p.sha }, msg);
   S.inv.busy = false;
   if (w.stale) { S.inv.err = 'This proposal changed on GitHub since it was read. Sync now, then look again.'; render(); return false; }
   if (w.error) { S.inv.err = w.error.text; render(); return false; }
@@ -1026,7 +1128,7 @@ async function writeProp(p, file, msg) {
   return true;
 }
 async function acceptProp(p) {
-  if (!S.gh || S.ro || S.inv.busy) return;
+  if (!S.gh || S.roP || S.inv.busy) return;
   const d = clone(doc()), u = clone(S.uses);
   let out;
   try { out = inv.acceptProposal(d, u, p, c.today()); }
@@ -1035,14 +1137,14 @@ async function acceptProp(p) {
     await writeProp(p, { ...inv.declineProposal(p), status: 'Accepted' }, `Bin Ctrl: ${inv.sourceName(p.source)} was already added`); render(); return; // applied before, only its status was missing
   }
   if (!(await writeProp(p, out.proposal, `Bin Ctrl: accepted ${inv.sourceName(p.source)}`))) return;
-  change(() => { S.doc = d; cache.clear(); });
+  change(() => { S.doc = d; cache.clear(); }, undefined, 'part');
   S.uses = u; saveUsesNow();
   S.inv.review = null;
   if (p.source?.kind !== 'Order' && out.ask.length) S.inv.ask = { name: inv.sourceName(p.source), note: `proposal ${p.id}`, rows: out.ask, added: out.added, answers: Object.fromEntries(out.ask.map((a) => [a.id, a.stock])) };
   render();
 }
 async function declineProp(p) {
-  if (!S.gh || S.ro || S.inv.busy) return;
+  if (!S.gh || S.roP || S.inv.busy) return;
   if (!confirm(`Decline ${inv.sourceName(p.source)}? Nothing changes in the record. The file stays in your repo, marked Declined.`)) return;
   if (await writeProp(p, inv.declineProposal(p, c.today()), `Bin Ctrl: declined ${inv.sourceName(p.source)}`)) { S.inv.review = null; render(); }
 }
@@ -1056,13 +1158,13 @@ function askView(A) {
         return h('tr', {}, partCell(l), h('td', { class: 'm' }, r.qty ?? '—'), h('td', {}, seg([['plenty', 'Plenty'], ['few', 'Few'], ['order', 'Need to order']], A.answers[r.id], (v) => { A.answers[r.id] = v; render(); }, `Still plenty of ${inv.partName(l)}?`))); }),
       A.added.map((id) => { const l = byId(id); return l && h('tr', {}, partCell(l, true), h('td', { class: 'm' }, '—'), h('td', {}, h('span', { class: 'soft' }, 'Need to order, added with no bin'))); })),
     h('div', { class: 'row' }, h('button', { type: 'button', class: 'key go', onclick: () => {
-      change(() => { const rows = inv.answerLevels(doc(), A.answers, { why: 'design', ref: A.name, note: A.note }); S.uses.push(...rows); });
+      change(() => { const rows = inv.answerLevels(doc(), A.answers, { why: 'design', ref: A.name, note: A.note }); S.uses.push(...rows); }, undefined, 'part');
       saveUsesNow(); S.inv.ask = null; render();
     } }, 'Done'), h('span', { class: 'small' }, 'Each changed answer writes one row in the part\'s history. Leaving them all at Plenty is fine.')));
 }
 function proposalView(p) {
   if (p.newer || p.unreadable) return h('div', { class: 'panel' }, h('h3', {}, p.id || p.path), h('p', { class: 'small', style: 'margin:0' }, p.unreadable ? 'This file isn\'t JSON Bin Ctrl can read. Fix or remove it in your repo.' : 'Needs a newer Bin Ctrl. It\'s left alone.'));
-  const plan = inv.planProposal(doc(), p), order = p.source?.kind === 'Order', can = !!S.gh && !S.ro && !S.inv.busy;
+  const plan = inv.planProposal(doc(), p), order = p.source?.kind === 'Order', can = !!S.gh && !S.roP && !S.inv.busy;
   const nowCell = (l) => h('td', {}, h('span', { class: `st ${{ plenty: 'ok', few: 'att', order: 'bad' }[l.stock] || 'none'}` }, inv.stockName(l.stock)));
   return h('div', { class: 'panel' },
     h('div', { class: 'sub' }, h('h3', {}, inv.sourceName(p.source)), h('span', { class: 'small' }, `${order ? 'Order in · read from the packing list' : 'Design · written by the hardware skill'}${p.read ? ' ' + p.read : ''}`)),
@@ -1088,7 +1190,7 @@ function reviewArea() {
   const order = [...list].sort((a, b) => S.inv.later.has(a.path) - S.inv.later.has(b.path));
   const cur = order.find((p) => p.path === S.inv.review) || order[0];
   return area(3, 'review', 'Review', 'Changes from the hardware skill', `${w.length} waiting`, 'busy',
-    S.ro && health('warn', 'Look only', 'This token can only read, so proposals can be seen here but not accepted.'),
+    S.roP && health('warn', 'Look only', `This token can only read ${S.gh?.parts?.repo || 'the repo'}, so proposals can be seen here but not accepted.`),
     !S.gh && health('warn', 'Not connected', 'These were read from your repo before. Connect GitHub to accept or decline them.'),
     S.inv.err && health('bad', 'Not saved', S.inv.err),
     order.length > 1 && h('div', { class: 'queue' }, order.map((p) => { const pl = p.newer || p.unreadable ? null : inv.planProposal(doc(), p);
@@ -1100,7 +1202,9 @@ function reviewArea() {
 // ---------- page ----------
 function strips() {
   const out = [];
-  if (S.ro) out.push(health('warn', 'Look only', 'This token can only read, so this device shows the labels without changing them.'));
+  if (roAll()) out.push(health('warn', 'Look only', 'This token can only read, so this device shows the labels without changing them.'));
+  else if (S.ro) out.push(health('warn', 'Labels look only', `The labels token can only read ${S.gh.repo}, so labels show here without changing. Stock can still change.`));
+  else if (S.roP) out.push(health('warn', 'Parts look only', `The parts token can only read ${S.gh.parts?.repo}, so Inventory shows stock without changing it. Labels still edit and print.`));
   if (S.gh && S.syncState === 'offline') { const n = waiting(S.sync?.base, doc()); out.push(health('', 'Offline', `Everything works. ${n ? `${nOf(n, 'change')} ${n === 1 ? 'is' : 'are'} waiting and go` : 'Changes wait and go'} to GitHub when the connection returns.`)); }
   return out;
 }
@@ -1128,7 +1232,7 @@ function render() {
   if (invView()) $('app').replaceChildren(invArea(), toOrderArea(), reviewArea(), githubArea(4), settingsArea(5));
   else $('app').replaceChildren(intro(), labelsArea(), printArea(), githubArea(), settingsArea());
   document.body.classList.toggle('open', invView() ? !!(S.inv.open && byId(S.inv.open)) : !!(S.open && byId(S.open)));
-  document.body.classList.toggle('ro', S.ro);
+  document.body.classList.toggle('ro', roAll());
   // keep the place: the field being typed in, and the scroll
   const want = S.focus || keep; S.focus = null;
   if (want) {

@@ -329,6 +329,7 @@ export function checks(l, { sizes = [], layoutNotes = [], text = [], fonts = nul
   const out = [];
   const add = (id, hold, text) => out.push({ id, hold, text });
   const kn = nameOf(KINDS, l.kind).toLowerCase();
+  if (l.orphan) { add('BN-K23', true, 'This label\'s part isn\'t in the parts record anymore. Delete the label or choose a part.'); return out; }
   if (l.thread && l.thread.system == null) add('BN-K02', true, l.thread.raw && /^m\s*\d+,\d+$/i.test(l.thread.raw) ? `${l.thread.raw} isn't a thread size. Try ${l.thread.raw.replace(',', '.').replace(/^m/i, 'M')}.` : /mm$/i.test(l.thread.raw || '') ? `${l.thread.raw} isn't a thread. Did you mean M${String(parseFloat(l.thread.raw))}?` : `${l.thread.raw || 'This'} isn't a thread Bin Ctrl can read. Try M3 or #8-32.`);
   else if (l.kind === 'other' ? !l.thread && !l.length : !l.thread) add('BN-K01', true, l.kind === 'other' ? 'Add a thread or a length to print this label.' : 'Add a thread to print this label.');
   if (NEEDS_LENGTH.has(l.kind) && !l.length) add('BN-K01', true, 'Add a length to print this label.');
@@ -380,21 +381,25 @@ export const DEFAULT_SIZES = () => [
 ];
 export const emptyDoc = () => ({ format: FORMAT, version: VERSION, sizes: DEFAULT_SIZES(), tests: [], labels: [] });
 // One part as the file holds it: the label's settings in label, or null
+// Fields from other tools (BN-R147) ride in extra and go back out as they came
 export function toPart(l) {
   const { size, mark, colour, bar, copies, status, nolabel, ...rest } = { ...BLANK, ...l };
   const { id, kind, thread, length, head, drive, driveSize, threadForm, type, material, finish, stock, source, partNo, where, note, added, changed } = rest;
-  return { id, kind, thread, length, head, drive, driveSize, threadForm, type, material, finish, stock, source, partNo, where, note,
-    label: nolabel ? null : { size, mark, colour, bar, copies, status }, added, changed };
+  return { ...(l.extra || {}), id, kind, thread, length, head, drive, driveSize, threadForm, type, material, finish, stock, source, partNo, where, note,
+    label: nolabel ? null : { size, mark, colour, bar, copies, status }, added, changed,
+    ...(l.orphan ? { orphan: true } : {}), ...(l.labelId ? { labelId: l.labelId } : {}) };
 }
 export const fromPart = (p) => (p && typeof p === 'object' ? { ...p, ...(p.label && typeof p.label === 'object' ? p.label : {}), label: undefined, nolabel: p.label === null } : {});
 export const writeData = (doc) => JSON.stringify({ format: FORMAT, version: VERSION, sizes: doc.sizes, tests: doc.tests || [], parts: doc.labels.map(toPart) }, null, 2) + '\n';
 
+const KNOWN = new Set([...Object.keys(BLANK), 'id', 'label', 'added', 'changed', 'part', 'orphan', 'labelId', 'extra']);
 const pick = (list, v) => { if (v == null || v === '') return null; const w = String(v).trim().toLowerCase(); const x = list.find((i) => i.key === w || i.name?.toLowerCase() === w || i.short?.toLowerCase() === w || i.words?.includes(w.replace(/\s+/g, '-'))); return x ? x.key : undefined; };
 // One label from a file, read leniently: keys, full names or short forms (BN-R91, BN-A61)
 export function readLabel(raw, taken) {
   const l = { ...structuredClone(BLANK) };
   const why = [];
-  l.id = typeof raw.id === 'string' && /^bn_[a-z0-9]{4,}$/.test(raw.id) && !taken.has(raw.id) ? raw.id : newId(taken);
+  // Part ids are opaque text (BN-R147): any tool may make them, and existing ones are kept
+  l.id = typeof raw.id === 'string' && /^[^\s<>"'`\\]{1,100}$/.test(raw.id) && !taken.has(raw.id) ? raw.id : newId(taken);
   taken.add(l.id);
   l.kind = pick(KINDS, raw.kind) || 'screw';
   if (raw.thread && typeof raw.thread === 'object') {
@@ -420,6 +425,11 @@ export function readLabel(raw, taken) {
   l.nolabel = raw.nolabel === true;
   l.added = /^\d{4}-\d{2}-\d{2}$/.test(raw.added) ? raw.added : today();
   l.changed = typeof raw.changed === 'string' ? raw.changed : now();
+  if (raw.orphan === true) l.orphan = true;
+  if (typeof raw.labelId === 'string' && raw.labelId && raw.labelId !== l.id) l.labelId = raw.labelId;
+  const extra = Object.fromEntries(Object.entries(raw).filter(([k, v]) => !KNOWN.has(k) && v !== undefined));
+  if (raw.extra && typeof raw.extra === 'object') Object.assign(extra, raw.extra);
+  if (Object.keys(extra).length) l.extra = extra;
   return { label: l, why };
 }
 // Read an export or the data repo's file. { doc } or { error }
@@ -427,13 +437,60 @@ export function readData(text) {
   let j;
   try { j = JSON.parse(text); } catch { return { error: 'This file isn\'t JSON Bin Ctrl can read.' }; }
   const old = j?.format === OLD_FORMAT;
+  if (j?.format === LABELS_FORMAT) return { error: 'This is Bin Ctrl\'s labels file. Import hardware-record.json or an export instead.' };
   if (!j || (j.format !== FORMAT && !old)) return { error: 'This file isn\'t a Bin Ctrl file.' };
-  if (old ? +j.version > 1 : +j.version > VERSION) return { error: 'This file is from a newer Bin Ctrl.' };
+  if (old ? +j.version > 1 : +j.version > V3) return { error: 'This file is from a newer Bin Ctrl.' };
+  const v3 = !old && +j.version >= 3; // parts only: the labels are in labels.json
   const taken = new Set(), held = [];
-  const rows = old ? (Array.isArray(j.labels) ? j.labels : []) : (Array.isArray(j.parts) ? j.parts.map(fromPart) : []);
+  const rows = old ? (Array.isArray(j.labels) ? j.labels : []) : (Array.isArray(j.parts) ? j.parts.map((p) => (v3 ? { ...(p && typeof p === 'object' ? p : {}), label: undefined, nolabel: true } : fromPart(p))) : []);
   const labels = rows.map((r, i) => { const x = readLabel(r || {}, taken); if (x.why.length) held.push({ row: i + 1, why: x.why }); return x.label; });
-  const sizes = Array.isArray(j.sizes) && j.sizes.length ? j.sizes.map((s) => ({ key: String(s.key), height: +s.height, width: +s.width, measured: s.measured || false, mark: s.mark === 'off' ? 'off' : 'auto' })) : DEFAULT_SIZES();
-  return { doc: { format: FORMAT, version: VERSION, sizes, tests: Array.isArray(j.tests) ? j.tests : [], labels }, held };
+  return { doc: { format: FORMAT, version: VERSION, sizes: readSizes(j.sizes), tests: Array.isArray(j.tests) ? j.tests : [], labels }, held, combined: !v3 };
+}
+const readSizes = (list) => (Array.isArray(list) && list.length ? list.map((s) => ({ key: String(s.key), height: +s.height, width: +s.width, measured: s.measured || false, mark: s.mark === 'off' ? 'off' : 'auto' })) : DEFAULT_SIZES());
+
+// ---------- the two repo files, version 3 (BN-R140 to BN-R149) ----------
+// hardware-record.json holds the parts and nothing about labels; labels.json holds each label's part, its print
+// settings, the sizes and the tests. In memory they join into one doc as before. top: other tools' top-level keys.
+export const LABELS_FORMAT = 'bin-ctrl-labels', V3 = 3;
+export function writeParts(doc, top = {}) {
+  const parts = doc.labels.filter((l) => !l.orphan).map((l) => { const { label, orphan, labelId, ...p } = toPart(l); return p; });
+  return JSON.stringify({ ...top, format: FORMAT, version: V3, parts }, null, 2) + '\n';
+}
+export function writeLabels(doc, top = {}) {
+  const labels = doc.labels.filter((l) => !l.nolabel).map((l) => ({ id: l.labelId || l.id, part: l.id, size: l.size, mark: l.mark, colour: l.colour ?? null, bar: l.bar ?? null, copies: l.copies, status: l.status }));
+  return JSON.stringify({ ...top, format: LABELS_FORMAT, version: V3, sizes: doc.sizes, tests: doc.tests || [], labels }, null, 2) + '\n';
+}
+// Top-level keys another tool put in a file, kept on every save
+export const topOf = (text, own) => { try { const j = JSON.parse(text); return Object.fromEntries(Object.entries(j || {}).filter(([k]) => !own.includes(k))); } catch { return {}; } };
+export const PARTS_TOP = ['format', 'version', 'parts', 'sizes', 'tests', 'labels'], LABELS_TOP = ['format', 'version', 'sizes', 'tests', 'labels'];
+// Join labels.json and the parts file. Either may be null. old: the parts file still holds the labels (version 1 or 2).
+// A label whose part is gone is kept and held (BN-R148, BN-K23).
+export function joinFiles(labelsText, partsText) {
+  let L = null;
+  if (labelsText != null) {
+    try { L = JSON.parse(labelsText); } catch { return { error: 'labels.json isn\'t JSON Bin Ctrl can read.' }; }
+    if (L?.format !== LABELS_FORMAT) return { error: 'labels.json isn\'t a Bin Ctrl labels file.' };
+    if (+L.version > V3) return { error: 'labels.json is from a newer Bin Ctrl.' };
+  }
+  const base = partsText != null ? readData(partsText) : { doc: emptyDoc(), held: [], combined: false };
+  if (base.error) return { error: `hardware-record.json: ${base.error}` };
+  const d = base.doc;
+  if (!L) return { doc: d, held: base.held, old: base.combined };
+  d.sizes = readSizes(L.sizes); d.tests = Array.isArray(L.tests) ? L.tests : [];
+  for (const p of d.labels) { p.nolabel = true; for (const k of LABEL_KEYS) p[k] = structuredClone(BLANK[k]); }
+  const byPart = new Map(d.labels.map((p) => [p.id, p])), taken = new Set(byPart.keys());
+  for (const x of Array.isArray(L.labels) ? L.labels : []) {
+    if (!x || typeof x !== 'object') continue;
+    const pid = typeof x.part === 'string' && x.part ? x.part : x.id;
+    const r = readLabel({ size: x.size, mark: x.mark, colour: x.colour, bar: x.bar, copies: x.copies, status: x.status }, new Set()).label;
+    const fields = Object.fromEntries(LABEL_KEYS.map((k) => [k, r[k]]));
+    const p = byPart.get(pid);
+    if (p && p.nolabel) { Object.assign(p, fields); p.nolabel = false; if (typeof x.id === 'string' && x.id && x.id !== pid) p.labelId = x.id; continue; }
+    // No such part, or a second label for one part: kept as a label on its own, held until it has a part
+    const o = readLabel({ id: p ? undefined : pid, ...fields, orphan: true, labelId: typeof x.id === 'string' ? x.id : undefined }, taken).label;
+    taken.add(o.id); d.labels.push(o);
+  }
+  return { doc: d, held: base.held, old: base.combined };
 }
 
 // ---------- CSV (SPEC section 7) ----------
@@ -490,7 +547,8 @@ export function setOnLabels(labels, ids, key, value) {
 // Key order doesn't matter: a label read from a file and the same label made here compare equal
 const canon = (v) => (Array.isArray(v) ? v.map(canon) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v);
 export const same = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
-const FIELDS = ['kind', 'thread', 'length', 'head', 'drive', 'driveSize', 'threadForm', 'type', 'material', 'finish', 'size', 'mark', 'colour', 'bar', 'copies', 'where', 'note', 'status', 'stock', 'source', 'partNo', 'nolabel'];
+const FIELDS = ['kind', 'thread', 'length', 'head', 'drive', 'driveSize', 'threadForm', 'type', 'material', 'finish', 'size', 'mark', 'colour', 'bar', 'copies', 'where', 'note', 'status', 'stock', 'source', 'partNo', 'nolabel', 'extra', 'labelId'];
+const PART_FIELDS = FIELDS.filter((f) => !LABEL_KEYS.includes(f) && f !== 'nolabel' && f !== 'labelId');
 export const STOCK_FIELDS = ['stock', 'source', 'partNo'];
 const byId = (arr, k = 'id') => new Map((arr || []).map((x) => [x[k], x]));
 
@@ -536,7 +594,19 @@ export function mergeDocs(base, local, remote) {
     const b = B.get(id), l = L.get(id), r = R.get(id);
     if (l && r) {
       const m = { ...r };
+      // BN-R148: a part removed from (or brought back to) the parts record decides its own part fields
+      const o = (x) => x?.orphan === true;
+      let skip = null;
+      if (o(l) !== o(r)) {
+        const lc = !b || o(b) !== o(l), rc = !b || o(b) !== o(r);
+        const gone = lc && !rc ? o(l) : o(r);
+        const from = o(l) === gone ? l : r;
+        if (gone) m.orphan = true; else delete m.orphan;
+        for (const f of PART_FIELDS) { if (from[f] === undefined) delete m[f]; else m[f] = structuredClone(from[f]); }
+        skip = new Set(PART_FIELDS);
+      }
       for (const f of FIELDS) {
+        if (skip?.has(f)) continue;
         const v = (x) => x?.[f] ?? null; // a label from before a field existed reads as its default
         const lc = !b || !same(v(b), v(l)), rc = !b || !same(v(b), v(r));
         if (same(v(l), v(r))) continue;

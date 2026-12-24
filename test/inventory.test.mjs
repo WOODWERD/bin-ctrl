@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as c from '../site/core.js';
 import * as inv from '../site/inventory.js';
-import { client, toB64, fromB64, RECORD_PATH, OLD_RECORD_PATH, USES_PATH } from '../site/github.js';
+import { client, toB64, fromB64, RECORD_PATH, OLD_RECORD_PATH, USES_PATH, LABELS_PATH, APP_URL } from '../site/github.js';
+import { fakeGitHub as fake } from './fake-github.mjs';
 import { syncOnce, syncUses } from '../site/sync.js';
 
 const M = (size, len, more = {}) => c.makeLabel({ kind: 'screw', thread: { system: 'metric', size, pitch: null }, length: { value: len, unit: 'mm' }, head: 'socket', drive: 'hex', ...more });
@@ -124,23 +125,25 @@ test('BN-R118 the uses log round-trips as CSV and merges each row once', () => {
   assert.equal(m.length, 3); assert.equal(m.filter((u) => u.pending).length, 1);
 });
 
-test('BN-A84 sync moves an x0.0.5 repo to hardware-record.json once and writes the uses log', async () => {
-  const f = fakeGitHub(), l = M('M3', '8');
+test('BN-A84 sync moves an x0.0.5 repo to labels.json and hardware-record.json once and writes the uses log', async () => {
+  const F = fake(), l = M('M3', '8'), files = F.files('me/bins');
   const v1 = { format: 'bin-ctrl', version: 1, sizes: c.DEFAULT_SIZES(), tests: [], labels: [l] };
-  f.put(OLD_RECORD_PATH, JSON.stringify(v1)); f.put('README.md', '# Bin Ctrl labels\n');
+  F.put('me/bins', OLD_RECORD_PATH, JSON.stringify(v1)); F.put('me/bins', 'README.md', `# Bin Ctrl labels\n\nWritten by [Bin Ctrl](${APP_URL}).\n`);
+  const gh = F.store('me/bins');
   const base = c.readData(JSON.stringify(v1)).doc, local = structuredClone(base); local.labels[0].stock = 'few';
-  const r = await syncOnce({ gh: f.gh, repo: 'me/bins', local, base, sha: 'old' });
+  const r = await syncOnce({ gh, repo: 'me/bins', local, base, sha: 'old' });
   assert.equal(r.status, 'synced');
-  assert.equal(c.readData(f.files.get(RECORD_PATH).text).doc.labels[0].stock, 'few');
-  assert.match(f.files.get('README.md').text, /hardware-record\.json/);
-  const r2 = await syncOnce({ gh: f.gh, repo: 'me/bins', local: r.record, base: r.base, sha: r.sha });
-  assert.equal(r2.wrote, false, 'read from the new name after the move');
+  assert.equal(c.readData(files.get(RECORD_PATH).text).doc.labels[0].stock, 'few');
+  assert.equal(JSON.parse(files.get(LABELS_PATH).text).labels[0].part, l.id);
+  assert.match(files.get('README.md').text, /labels\.json/);
+  const r2 = await syncOnce({ gh, repo: 'me/bins', local: r.record, base: r.base, sha: r.sha });
+  assert.equal(r2.wrote, false, 'read from the new names after the move');
   const u = [inv.makeUse({ part: l.id, event: 'stock', stock: 'few' })];
-  const s1 = await syncUses({ gh: f.gh, local: u });
+  const s1 = await syncUses({ gh: gh.partsClient(), local: u });
   assert.equal(s1.wrote, true); assert.equal(s1.uses[0].pending, false);
-  assert.equal(inv.readUsesCsv(f.files.get(USES_PATH).text).length, 1);
-  assert.equal((await syncUses({ gh: f.gh, local: s1.uses })).wrote, false);
-  for (const s of f.seen) assert.ok(!s.url.includes('SECRET') && !s.body.includes('SECRET'));
+  assert.equal(inv.readUsesCsv(files.get(USES_PATH).text).length, 1);
+  assert.equal((await syncUses({ gh: gh.partsClient(), local: s1.uses })).wrote, false);
+  for (const s of F.seen) assert.ok(!s.url.includes('SECRET') && !s.body.includes('SECRET'));
 });
 
 test('BN-R131 proposals are read with their sha and their status written back into the file', async () => {

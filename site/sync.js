@@ -1,15 +1,15 @@
 // One sync with the data repo (BN-R86 to BN-R91), after Tool Ctrl's sync.js. No page code: tested against a fake GitHub.
 import { same, mergeDocs, commitMessage, diffDocs } from './core.js';
-import { README_PATH, RECORD_PATH, readme } from './github.js';
 import { mergeUses } from './inventory.js';
 
 // Changes on this device that GitHub doesn't have yet
 export const waiting = (base, local) => (base ? diffDocs(base, local).total : 0);
 
-// base: the labels as last synced; sha: GitHub's version of them. A read-only token never writes (BN-R89).
+// gh: a recordStore (github.js), one repo or two. base: the labels as last synced; sha: GitHub's version of them.
+// A read-only token never writes (BN-R89).
 export async function syncOnce({ gh, repo, local, base, sha, readOnly = false }) {
   for (let attempt = 0; attempt < 3; attempt++) {
-    const rem = await gh.readRecord();
+    const rem = await gh.readRecord({ local });
     if (rem.error) return { status: 'error', error: rem.error };
     if (rem.missing) {
       if (readOnly) return { status: 'error', error: { kind: 'empty', text: `There are no labels in ${repo} yet, and this token can only read. Connect a device with a write token first.` } };
@@ -17,20 +17,16 @@ export async function syncOnce({ gh, repo, local, base, sha, readOnly = false })
       const w = await gh.writeRecord(local, null, message);
       if (w.stale) continue;
       if (w.error) return { status: 'error', error: w.error };
-      const rd = await gh.read(README_PATH);
-      if (rd.missing) await gh.write(README_PATH, readme(repo), null, 'Bin Ctrl: README');
       return { status: 'synced', record: local, base: local, sha: w.sha, message, wrote: true };
     }
     if (readOnly) return { status: 'synced', record: rem.record, base: rem.record, sha: rem.sha, wrote: false };
-    if (rem.old) { // BN-A84: a repo from x0.0.5. Merge as usual, then write the record to its new name once.
+    if (rem.old) { // A repo from x0.0.5 to x0.0.7: merge as usual, then write labels.json and the version 3 parts once (BN-R142)
       const m = mergeDocs(base, local, rem.record);
       if (m.conflicts.length) return { status: 'conflict', merged: m.doc, conflicts: m.conflicts, remote: rem.record, remoteSha: null };
-      const message = 'Bin Ctrl: labels moved to the hardware record';
-      const w = await gh.writeRecord(m.doc, null, message);
+      const message = 'Bin Ctrl: labels and parts kept in two files';
+      const w = await gh.writeRecord(m.doc, rem.sha, message);
       if (w.stale) continue;
       if (w.error) return { status: 'error', error: w.error };
-      const rd = await gh.read(README_PATH);
-      if (!rd.error && (rd.missing || !rd.text.includes(RECORD_PATH))) await gh.write(README_PATH, readme(repo), rd.sha || null, 'Bin Ctrl: README for the hardware record');
       return { status: 'synced', record: m.doc, base: m.doc, sha: w.sha, message, wrote: true };
     }
     if (rem.sha === sha && base) {

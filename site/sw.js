@@ -1,6 +1,6 @@
 // Offline copy of the app. Online always gets the newest files; the saved copy is only the fallback.
 // All WOODWERD tools share one web address, so this clears only Bin Ctrl's own old copies.
-const VERSION = 'bin-ctrl-x0.0.7-1';
+const VERSION = 'bin-ctrl-x0.0.8-1';
 const FILES = ['./', 'index.html', 'guide.html', 'tokens.css', 'styles.css', 'bin.css', 'chrome.js', 'app.js', 'core.js', 'inventory.js', 'store.js', 'github.js', 'sync.js', 'manifest.webmanifest',
   'label/label.js', 'label/colour.js', 'label/fonts.js', 'label/render.js', 'label/samples.js', 'label/testsheet.js', 'label/marks.js',
   'marks/icons/mark-drive-cross-ticks.svg', 'marks/icons/mark-drive-cross.svg', 'marks/icons/mark-drive-hex.svg', 'marks/icons/mark-drive-slot.svg', 'marks/icons/mark-drive-square.svg', 'marks/icons/mark-drive-star.svg', 'marks/icons/mark-head-button.svg', 'marks/icons/mark-head-flat.svg', 'marks/icons/mark-head-hex.svg', 'marks/icons/mark-head-pan.svg', 'marks/icons/mark-head-socket.svg', 'marks/icons/mark-part-insert.svg', 'marks/icons/mark-part-nut.svg', 'marks/icons/mark-part-standoff.svg', 'marks/icons/mark-part-washer.svg', 'marks/icons/mark-top-insert.svg',

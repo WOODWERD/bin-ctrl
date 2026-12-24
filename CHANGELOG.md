@@ -2,6 +2,15 @@
 
 What changed in each version of [Bin Ctrl](https://woodwerd.github.io/bin-ctrl/), newest first. Versions are x-numbers until Bin Ctrl is released.
 
+## x0.0.8 · 2026-12-24
+- Labels and parts are two files, and can be two repos (spec BN-R140 to BN-R149, approved by Drew). `labels.json` holds each label's part, height, colour, copies and New or Printed, with the label sizes and test results. `hardware-record.json` holds the parts and nothing about labels, so other tools can use them. Labels and Inventory stay two views of one page.
+- One repo still works as before and holds both files. The GitHub area has a second card, Parts, to connect a parts repo of its own. One token can cover both.
+- With a parts repo connected, Bin Ctrl asks before moving the parts, their history and the skill's proposals. It writes the parts repo, reads it back to check everything arrived, and only then removes them from the labels repo in one commit. A parts repo that already has a different record asks which to keep, with both counts.
+- Each repo has its own token rights: a read-only parts token leaves Labels editing and printing while Inventory only shows, and the other way round.
+- A part added by another tool shows in Inventory with no bin and no label, and fields Bin Ctrl doesn't know are kept on every save. Part ids are any text, not only Bin Ctrl's own.
+- A label whose part is gone from the parts record is held (BN-K23) until you delete it or choose a part with no label for it. Delete part asks first when the part has a label.
+- A repo from x0.0.7 or earlier is split into the two files on its first sync. Update every device: x0.0.7 can't read version 3 files, and says so without changing anything.
+
 ## x0.0.7 · 2026-12-24
 - The selection bar has Mark printed and Mark new, so labels you printed before Bin Ctrl can be marked Printed in one step: Select all, then Mark printed. From then on, New means still to print. Only the button that changes something shows, and Undo takes it back.
 

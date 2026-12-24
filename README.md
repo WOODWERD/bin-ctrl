@@ -14,9 +14,9 @@ Bin Ctrl makes 36 mm wide labels, 6, 9 or 12 mm tall, for Gridfinity bins of scr
 > **Marks.** `site/marks/icons/` holds Bin Ctrl's 16 head, drive and part marks, drawn with Icon Ctrl (REV N) and approved by Drew on 2026-12-22. A new mark not yet approved goes in `site/marks/draft/` with status `'draft'` in `site/label/marks.js`, and the app tags it as a draft.
 - Optional Inventory: mark each part Plenty, Few or Need to order, keep a history with Undo, and get a To order list grouped by seller. No counts. Parts can have no bin label. A hardware skill for Claude can read the record and leave proposals (what a design took, what an order brought) for you to accept in Inventory.
 - Runs in your browser and works offline. Your list stays on your device.
-- Optional: keep the list in a private GitHub repo of your own (`hardware-record.json`, `uses.csv` and `proposals/`), to sync it between devices and keep a history of every change. The guide walks through it.
+- Optional: keep the list in a private GitHub repo of your own, to sync it between devices and keep a history of every change. `labels.json` holds the labels; `hardware-record.json`, `uses.csv` and `proposals/` hold the parts, and can live in a second repo of their own so other tools can use them. The guide walks through it.
 
-Status: x0.0.7, public beta. Not yet released.
+Status: x0.0.8, public beta. Not yet released.
 
 Part of the WOODWERD Toolkit. MIT licence. An independent project, not affiliated with or endorsed by Gridfinity, Festool, Liene, NIIMBOT, Wera or GitHub. Third-party parts are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
