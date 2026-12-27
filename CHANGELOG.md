@@ -2,6 +2,9 @@
 
 What changed in each version of [Bin Ctrl](https://woodwerd.github.io/bin-ctrl/), newest first. Versions are x-numbers until Bin Ctrl is released.
 
+## x0.0.9 · 2026-12-27
+- The All WOODWERD tools menu now sorts the tools by what you want to do: track, label, print, review, control or plan. It's in larger type, and it adds Trace Ctrl, Grid Ctrl, WOODWERD Loop, Redline Ctrl and the Support-free library.
+
 ## x0.0.8 · 2026-12-24
 - Labels and parts are two files, and can be two repos (spec BN-R140 to BN-R149, approved by Drew). `labels.json` holds each label's part, height, colour, copies and New or Printed, with the label sizes and test results. `hardware-record.json` holds the parts and nothing about labels, so other tools can use them. Labels and Inventory stay two views of one page.
 - One repo still works as before and holds both files. The GitHub area has a second card, Parts, to connect a parts repo of its own. One token can cover both.
