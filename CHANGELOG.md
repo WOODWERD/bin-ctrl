@@ -2,6 +2,9 @@
 
 What changed in each version of [Bin Ctrl](https://woodwerd.github.io/bin-ctrl/), newest first. Versions are x-numbers until Bin Ctrl is released.
 
+## x0.0.10 · 2026-12-27
+- The guide calls the shared how-to site by its new name, the WOODWERD Toolkit site. The link is the same.
+
 ## x0.0.9 · 2026-12-27
 - The All WOODWERD tools menu now sorts the tools by what you want to do: track, label, print, review, control or plan. It's in larger type, and it adds Trace Ctrl, Grid Ctrl, WOODWERD Loop, Redline Ctrl and the Support-free library.
 

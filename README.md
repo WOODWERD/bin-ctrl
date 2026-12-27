@@ -16,7 +16,7 @@ Bin Ctrl makes 36 mm wide labels, 6, 9 or 12 mm tall, for Gridfinity bins of scr
 - Runs in your browser and works offline. Your list stays on your device.
 - Optional: keep the list in a private GitHub repo of your own, to sync it between devices and keep a history of every change. `labels.json` holds the labels; `hardware-record.json`, `uses.csv` and `proposals/` hold the parts, and can live in a second repo of their own so other tools can use them. The guide walks through it.
 
-Status: x0.0.9, public beta. Not yet released.
+Status: public beta. What changed in each version is in the [CHANGELOG](CHANGELOG.md).
 
 Part of the WOODWERD Toolkit. MIT licence. An independent project, not affiliated with or endorsed by Gridfinity, Festool, Liene, NIIMBOT, Wera or GitHub. Third-party parts are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
