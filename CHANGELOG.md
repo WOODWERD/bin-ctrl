@@ -2,6 +2,9 @@
 
 What changed in each version of [Bin Ctrl](https://woodwerd.github.io/bin-ctrl/), newest first. Versions are x-numbers until Bin Ctrl is released.
 
+## x0.0.12 · 2026-12-27
+- The All WOODWERD tools menu lists Know Tools, guides to using hand tools correctly.
+
 ## x0.0.11 · 2026-12-27
 - The All WOODWERD tools menu lists Tool Profiles, the shared library of tool profiles.
 
