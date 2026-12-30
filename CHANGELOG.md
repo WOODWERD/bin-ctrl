@@ -2,6 +2,9 @@
 
 What changed in each version of [Bin Ctrl](https://woodwerd.github.io/bin-ctrl/), newest first. Versions are x-numbers until Bin Ctrl is released.
 
+## x0.0.15 · 2026-12-29
+- The All WOODWERD tools menu lists Know 3D Printing under Know it, in place of the Support-free library.
+
 ## x0.0.14 · 2026-12-29
 - Know Tools moved to Know it, a new group in the All WOODWERD tools menu.
 
